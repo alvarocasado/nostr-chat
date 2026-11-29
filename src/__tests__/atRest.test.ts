@@ -23,8 +23,10 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   clearAtRest()
-  await getUserDb()?.delete()
+  // Close first so a store write still in flight sees no DB rather than a deleted one.
+  const db = getUserDb()
   closeUserDb()
+  await db?.delete()
 })
 
 describe('history at rest in passphrase mode', () => {
