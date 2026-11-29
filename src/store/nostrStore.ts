@@ -16,7 +16,8 @@ import {
   clearAuthMethod,
 } from '../lib/userDb'
 import { saveLocalKey, clearLocalKey, hasLocalKey, keyProtection, saveBunkerSession } from '../lib/keyStore'
-import { messageToRecord, recordToMessage } from '../lib/db'
+import { messageToRecord, recordToMessage, type MessageRecord } from '../lib/db'
+import { isAtRestLocked, openAtRest, resealAll, seal, sealRecord, unseal, unsealRecord, clearAtRest } from '../lib/atRest'
 import { INITIAL_PAGE } from '../lib/pagination'
 import {
   syncFromRelays,
@@ -299,8 +300,9 @@ async function loadExistingUserState(pubkey: string): Promise<Partial<NostrState
   if (!db) return {}
   try {
     const record = await db.settings.get('nostr-chat-storage')
-    if (!record) return {}
-    const parsed = JSON.parse(record.value) as StorageValue<Partial<NostrState>>
+    const value = record && await unseal(record.value)
+    if (!value) return {}
+    const parsed = JSON.parse(value) as StorageValue<Partial<NostrState>>
     const stored = parsed?.state ?? {}
     if (stored.publicKey && stored.publicKey !== pubkey) return {}
     return stored
@@ -393,11 +395,14 @@ async function completeLogin(
   setSigner(new LocalSigner(sk))
   set({ signerCaps: getSigner()!.caps })
   openUserDb(pk)
-  if (!(await hasLocalKey()) || (await keyProtection()) !== 'passphrase') {
-    await saveLocalKey(sk)
-  }
+  const passphrase = (await hasLocalKey()) && (await keyProtection()) === 'passphrase'
+  if (!passphrase) await saveLocalKey(sk)
   setAuthMethod('local')
+  // History sealed in an earlier passphrase session opens with this nsec;
+  // without a passphrase it is turned back into plaintext.
+  await openAtRest(sk)
   const existing = await loadExistingUserState(pk)
+  await resealAll(passphrase)
   if (existing.publicKey === pk) {
     set(existing)
   }
@@ -421,15 +426,18 @@ const dexieStorage = {
     if (!db) return null
     try {
       const record = await db.settings.get(name)
-      return record?.value ?? null
+      return record ? await unseal(record.value) : null
     } catch {
       return null
     }
   },
   setItem: async (name: string, value: string): Promise<void> => {
     const db = getUserDb()
-    if (!db) return
-    await db.settings.put({ key: name, value })
+    // Locked (passphrase not entered yet): never overwrite the sealed blob.
+    if (!db || isAtRestLocked()) return
+    const sealed = await seal(value)
+    // Re-read: the DB may have closed (logout) while sealing.
+    if (getUserDb() === db) await db.settings.put({ key: name, value: sealed })
   },
   removeItem: async (name: string): Promise<void> => {
     const db = getUserDb()
@@ -634,6 +642,7 @@ export const useNostrStore = create<NostrState>()(
           await clearLocalKey()
           clearAuthMethod()
           closeUserDb()
+          clearAtRest()
           clearActivePubkey()
         },
 
@@ -864,7 +873,9 @@ export const useNostrStore = create<NostrState>()(
               .reverse()
               .limit(INITIAL_PAGE)
               .toArray()
-              .then(records => {
+              .then(rows => Promise.all(rows.map(unsealRecord)))
+              .then(opened => {
+                const records = opened.filter((r): r is MessageRecord => r !== null)
                 if (records.length === 0) return
                 const existing = get().messages[id] || []
                 const existingIds = new Set(existing.map(m => m.id))
@@ -893,7 +904,9 @@ export const useNostrStore = create<NostrState>()(
           const sorted = [...existing, message].sort((a, b) => a.createdAt - b.createdAt)
           set({ messages: { ...get().messages, [chatId]: sorted } })
           const db = getUserDb()
-          if (db) void db.messages.put(messageToRecord(chatId, message))
+          if (db && !isAtRestLocked()) {
+            void sealRecord(messageToRecord(chatId, message)).then(r => getUserDb() === db ? db.messages.put(r) : undefined)
+          }
         },
 
         applyReaction: (messageId, emoji, pubkey, op) => {

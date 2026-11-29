@@ -13,6 +13,7 @@ import { CallOverlay } from './components/Call/CallOverlay'
 import { GroupCallOverlay } from './components/Call/GroupCallOverlay'
 import { ProfileCard } from './components/Chat/ProfileCard'
 import { getActivePubkey, getAuthMethod, openUserDb, evictOldMessages } from './lib/userDb'
+import { lockAtRest } from './lib/atRest'
 import { loadLocalKey, keyProtection, loadBunkerSession } from './lib/keyStore'
 import { LocalSigner, Nip07Signer, setSigner, getSigner } from './lib/signer'
 import { encodeNsec } from './lib/nostr'
@@ -127,10 +128,12 @@ function App() {
       if (pubkey) {
         openUserDb(pubkey)
         await evictOldMessages()
-        await useNostrStore.persist.rehydrate()
         await migratePlaintextKeyIfNeeded(pubkey)
+        const protection = method === 'local' || method === null ? await keyProtection() : null
+        // Passphrase mode keeps history sealed; the unlock screen rehydrates.
+        if (protection === 'passphrase') lockAtRest()
+        else await useNostrStore.persist.rehydrate()
         if (method === 'local' || method === null) {
-          const protection = await keyProtection()
           if (protection === 'device') {
             const sk = await loadLocalKey()
             if (sk) {

@@ -1,6 +1,7 @@
 import type { Filter } from 'nostr-tools'
 import { getUserDb } from './userDb'
-import { recordToMessage } from './db'
+import { recordToMessage, type MessageRecord } from './db'
+import { unsealRecord } from './atRest'
 import { GROUP_MESSAGE_KIND, LEGACY_GROUP_MESSAGE_KIND } from './nostr'
 import { GIFT_WRAP_KIND } from './giftWrap'
 import type { Message } from '../store/nostrStore'
@@ -61,5 +62,6 @@ export async function pageOlderFromDexie(
     .reverse()
     .limit(limit)
     .toArray()
-  return records.map(recordToMessage).reverse()
+  const opened = await Promise.all(records.map(unsealRecord))
+  return opened.filter((r): r is MessageRecord => r !== null).map(recordToMessage).reverse()
 }
