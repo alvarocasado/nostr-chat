@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { finalizeEvent, generateSecretKey, getPublicKey, nip04 } from 'nostr-tools'
 import type { Event } from 'nostr-tools'
-import { extractRootChatId, extractGroupId, processChannelEvent, processDMEvent, processGroupEvent, resetInboxDedup, ensureProfile } from '../lib/inbox'
+import { extractRootChatId, extractGroupId, processChannelEvent, processDMEvent, processGroupEvent, resetInboxDedup, ensureProfile, HELD_INVITE_TAG, joinHeldGroupInvites } from '../lib/inbox'
 import { useNostrStore } from '../store/nostrStore'
 import { fireNotification } from '../lib/notifications'
 import { installTestSigner } from '../test/signer'
@@ -152,7 +152,7 @@ describe('processDMEvent', () => {
     const mySk = generateSecretKey()
     const { signer } = installTestSigner(mySk)
     const myPk = signer.pubkey
-    useNostrStore.setState({ publicKey: myPk })
+    useNostrStore.setState({ publicKey: myPk, contacts: [{ pubkey: senderPk }] })
 
     const payload = JSON.stringify({ type: 'group_invite', groupId: 'g', groupKeyHex: 'k', groupName: 'n' })
     const encrypted = await nip04.encrypt(senderSk, myPk, payload)
@@ -169,7 +169,6 @@ describe('processDMEvent', () => {
     expect(state.groups.find(grp => grp.id === 'g')?.name).toBe('n')
     expect(state.groupKeys['g']).toBe('k')
     expect(state.messages[senderPk]).toBeUndefined()
-    expect(state.contacts.find(c => c.pubkey === senderPk)).toBeUndefined()
     expect(publishEvent).toHaveBeenCalledTimes(1)
   })
 
@@ -178,7 +177,7 @@ describe('processDMEvent', () => {
     const mySk = generateSecretKey()
     const { signer } = installTestSigner(mySk)
     const myPk = signer.pubkey
-    useNostrStore.setState({ publicKey: myPk })
+    useNostrStore.setState({ publicKey: myPk, contacts: [{ pubkey: getPublicKey(senderSk) }] })
 
     const payload = JSON.stringify({ type: 'group_invite', groupId: 'g', groupKeyHex: 'k', groupName: 'n' })
     const encrypted = await nip04.encrypt(senderSk, myPk, payload)
@@ -194,6 +193,38 @@ describe('processDMEvent', () => {
 
     const state = useNostrStore.getState()
     expect(state.groups.filter(grp => grp.id === 'g')).toHaveLength(1)
+    expect(publishEvent).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('processDMEvent — group invite from a stranger', () => {
+  it('is held as a message request and joined only after Accept', async () => {
+    const senderSk = generateSecretKey()
+    const senderPk = getPublicKey(senderSk)
+    const { signer } = installTestSigner(generateSecretKey())
+    const myPk = signer.pubkey
+    useNostrStore.setState({ publicKey: myPk })
+
+    const payload = JSON.stringify({ type: 'group_invite', groupId: 'g', groupKeyHex: 'k', groupName: 'n' })
+    const event = finalizeEvent({
+      kind: 4, created_at: 1000, tags: [['p', myPk]], content: await nip04.encrypt(senderSk, myPk, payload),
+    }, senderSk)
+    await processDMEvent(event, myPk, RELAYS, { live: true })
+
+    let state = useNostrStore.getState()
+    expect(state.groups).toHaveLength(0)
+    expect(state.groupKeys['g']).toBeUndefined()
+    expect(publishEvent).not.toHaveBeenCalled()
+    expect(state.contacts.find(c => c.pubkey === senderPk)?.pending).toBe(true)
+    const held = state.messages[senderPk]?.[0]
+    expect(held?.content).toBe('Invited you to the group "n". Accept to join.')
+    expect(held?.tags.find(t => t[0] === HELD_INVITE_TAG)?.[1]).toBe(payload)
+
+    state.acceptMessageRequest(senderPk)
+    await joinHeldGroupInvites(senderPk)
+    state = useNostrStore.getState()
+    expect(state.groups.find(g => g.id === 'g')?.creatorPubkey).toBe(senderPk)
+    expect(state.groupKeys['g']).toBe('k')
     expect(publishEvent).toHaveBeenCalledTimes(1)
   })
 })

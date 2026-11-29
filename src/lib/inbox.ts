@@ -285,6 +285,41 @@ async function handleGroupRekey(event: { pubkey: string; created_at: number }, d
   } catch { /* backup is best-effort */ }
 }
 
+/** Tag on a held invite's message carrying the original invite JSON. */
+export const HELD_INVITE_TAG = 'held-group-invite'
+
+/**
+ * A new-group invite from someone who isn't an accepted contact is not joined.
+ * It becomes a readable message in their request, carrying the invite in a
+ * tag, so Accept can join it later. Returns null when it should be handled now.
+ */
+function holdStrangerInvite(p: PrivatePayload): PrivatePayload | null {
+  const { contacts, groups } = useNostrStore.getState()
+  if (contacts.some(c => c.pubkey === p.senderPubkey && !c.pending)) return null
+  try {
+    const { groupId, groupName } = JSON.parse(p.plaintext) as { groupId?: unknown; groupName?: unknown }
+    if (typeof groupId !== 'string' || typeof groupName !== 'string') return null
+    if (groups.some(g => g.id === groupId)) return null  // re-invites keep the creator-only path
+    return {
+      ...p,
+      plaintext: `Invited you to the group "${groupName.slice(0, 80)}". Accept to join.`,
+      tags: [...p.tags.filter(t => t[0] !== HELD_INVITE_TAG), [HELD_INVITE_TAG, p.plaintext]],
+    }
+  } catch {
+    return null
+  }
+}
+
+/** After the user accepts a message request, join the group invites held from that sender. */
+export async function joinHeldGroupInvites(pubkey: string): Promise<void> {
+  const { messages, relays } = useNostrStore.getState()
+  for (const m of messages[pubkey] ?? []) {
+    if (m.pubkey !== pubkey) continue
+    const invite = m.tags.find(t => t[0] === HELD_INVITE_TAG)?.[1]
+    if (invite) await handleGroupInvite({ pubkey: m.pubkey, created_at: m.createdAt }, invite, relays)
+  }
+}
+
 /** Handle a group_remove DM: courtesy notice that I was removed. Creator-only. */
 function handleGroupRemove(event: { pubkey: string; created_at: number }, decrypted: string): void {
   const payload = parseGroupRemovePayload(decrypted)
@@ -405,8 +440,12 @@ async function routePrivatePayload(p: PrivatePayload, myPubkey: string, relays: 
     try {
       const controlType = (JSON.parse(p.plaintext) as { type?: string })?.type
       if (controlType === 'group_invite') {
-        await handleGroupInvite(srcEvent, p.plaintext, relays)
-        return
+        const held = incoming ? holdStrangerInvite(p) : null
+        if (!held) {
+          await handleGroupInvite(srcEvent, p.plaintext, relays)
+          return
+        }
+        p = held  // shown as a message request below; joined only on Accept
       }
       if (controlType === 'group_rekey') {
         await handleGroupRekey(srcEvent, p.plaintext)

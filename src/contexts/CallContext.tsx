@@ -432,8 +432,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (isGroupSignal(signal)) return  // group engine owns these
 
     if (signal.type === 'call-offer') {
-      // A blocked caller neither rings nor learns we're busy.
-      if (useNostrStore.getState().blockedPubkeys.includes(senderPubkey)) return
+      // Only accepted contacts ring. A blocked caller or a stranger neither
+      // rings nor learns we're busy; the caller's own missed-call log still
+      // arrives as a DM, so a stranger's call lands in message requests.
+      const { blockedPubkeys, contacts } = useNostrStore.getState()
+      if (blockedPubkeys.includes(senderPubkey)) return
+      if (!contacts.some(c => c.pubkey === senderPubkey && !c.pending)) return
       if (shouldReplyBusy(callStateRef.current === 'idle', useNostrStore.getState().activeCallType)) {
         await sendSignal(senderPubkey, { type: 'call-end', callId: signal.callId, reason: 'busy' })
         return
