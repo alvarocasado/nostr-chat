@@ -20,6 +20,7 @@ import { buildPrivateSend, publishPrivateSend } from '../../lib/privateSend'
 import { buildRoomSend, isRoomId } from '../../lib/nip17Room'
 import { serializeReaction } from '../../lib/reactions'
 import { getPeerRelays, combineRelays } from '../../lib/peerRelays'
+import { joinHeldGroupInvites } from '../../lib/inbox'
 import { encryptWithGroupKey } from '../../lib/groupCrypto'
 import { MessageList } from './MessageList'
 import { MediaGallery } from './MediaGallery'
@@ -564,9 +565,14 @@ function DMThread({ theirPubkey }: { theirPubkey: string }) {
     sendReaction: async (t, e, o) => sendDMReaction(t, e, o, theirPubkey),
   })
 
+  const acceptRequest = () => {
+    acceptMessageRequest(theirPubkey)
+    void joinHeldGroupInvites(theirPubkey)
+  }
+
   const handleSend = async (content: string) => {
     if (!thread.guarded()) return
-    if (isPending) acceptMessageRequest(theirPubkey)
+    if (isPending) acceptRequest()
     const ps = await buildPrivateSend(theirPubkey, content)
     await thread.publishPrivate(ps, { content, recipientPubkey: theirPubkey, decrypted: true })
   }
@@ -578,7 +584,7 @@ function DMThread({ theirPubkey }: { theirPubkey: string }) {
         <div className="flex items-center gap-2 px-4 py-3 bg-gray-900 border-b border-gray-800">
           <p className="flex-1 text-sm text-gray-300">This person isn't in your contacts.</p>
           <button
-            onClick={() => acceptMessageRequest(theirPubkey)}
+            onClick={acceptRequest}
             className="px-3 py-1.5 rounded-lg text-sm font-medium bg-purple-600 hover:bg-purple-500 text-white transition-colors"
           >
             Accept

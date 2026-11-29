@@ -244,6 +244,7 @@ describe('final-review hardening', () => {
 
 describe('callee never publishes a call-log', () => {
   it('rejecting an incoming offer sends only the call-end signal', async () => {
+    useNostrStore.setState({ contacts: [{ pubkey: PEER }] })
     render(<CallProvider><Probe /></CallProvider>)
     const myPk = getSigner()!.pubkey
     const content = await nip04.encrypt(peerSk, myPk, JSON.stringify({
@@ -279,7 +280,7 @@ describe('stale signal gate', () => {
 
 describe('blocked callers', () => {
   it('a call-offer from a blocked pubkey does not ring', async () => {
-    useNostrStore.setState({ blockedPubkeys: [PEER] })
+    useNostrStore.setState({ blockedPubkeys: [PEER], contacts: [{ pubkey: PEER }] })
     render(<CallProvider><Probe /></CallProvider>)
     const myPk = getSigner()!.pubkey
     const content = await nip04.encrypt(peerSk, myPk, JSON.stringify({
@@ -292,5 +293,23 @@ describe('blocked callers', () => {
     await act(async () => { subCallbacks.forEach(cb => cb(event)) })
     expect(screen.getByTestId('state').textContent).toBe('idle')
     useNostrStore.setState({ blockedPubkeys: [] })
+  })
+
+  it('a call-offer from a stranger or a pending request does not ring', async () => {
+    render(<CallProvider><Probe /></CallProvider>)
+    const myPk = getSigner()!.pubkey
+    for (const contacts of [[], [{ pubkey: PEER, pending: true }]]) {
+      useNostrStore.setState({ contacts })
+      const content = await nip04.encrypt(peerSk, myPk, JSON.stringify({
+        type: 'call-offer', callId: `str${contacts.length}`, mediaType: 'audio', sdp: 'offer-sdp',
+      }))
+      const event = finalizeEvent(
+        { kind: CALL_SIGNAL_KIND, created_at: Math.floor(Date.now() / 1000), tags: [['p', myPk]], content },
+        peerSk,
+      )
+      await act(async () => { subCallbacks.forEach(cb => cb(event)) })
+      expect(screen.getByTestId('state').textContent).toBe('idle')
+    }
+    expect(publishEvent.mock.calls.some(c => (c[1] as Event).kind === CALL_SIGNAL_KIND)).toBe(false)
   })
 })
