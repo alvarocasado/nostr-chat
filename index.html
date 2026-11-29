@@ -17,7 +17,8 @@
          img-src data: blob: required for QR canvas exports and attachment previews.
          media-src blob: data: required for recorded audio playback.
          Note: frame-ancestors must be an HTTP header and cannot be set here;
-         GitHub Pages does not support custom response headers. -->
+         GitHub Pages does not support custom response headers, so src/main.tsx
+         refuses to render when framed. -->
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; connect-src 'self' https: wss: stun: turn: turns:; media-src 'self' blob: data:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self';" />
     <meta name="referrer" content="no-referrer" />
     <meta name="theme-color" content="#7c3aed" />
