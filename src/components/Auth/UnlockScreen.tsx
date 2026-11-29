@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Lock } from 'lucide-react'
 import { LocalSigner, setSigner, getSigner } from '../../lib/signer'
 import { loadLocalKey } from '../../lib/keyStore'
+import { openAtRest, resealAll } from '../../lib/atRest'
 import { encodeNsec } from '../../lib/nostr'
 import { useNostrStore } from '../../store/nostrStore'
 
@@ -16,6 +17,11 @@ export function UnlockScreen({ onUnlocked, onLogout }: { onUnlocked: () => void;
     const sk = await loadLocalKey({ passphrase })
     setBusy(false)
     if (!sk) { setError('Incorrect passphrase'); return }
+    // History and settings were left sealed while locked: open them first,
+    // and seal anything saved before history encryption existed.
+    await openAtRest(sk)
+    await useNostrStore.persist.rehydrate()
+    await resealAll(true)
     setSigner(new LocalSigner(sk))
     useNostrStore.getState().setSignerCaps(getSigner()!.caps)
     useNostrStore.setState({ nsec: encodeNsec(sk) })

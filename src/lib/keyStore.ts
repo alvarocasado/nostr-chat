@@ -1,4 +1,5 @@
 import { getUserDb } from './userDb'
+import { openAtRest, resealAll } from './atRest'
 
 export const PBKDF2_ITERATIONS = 600_000
 
@@ -156,4 +157,7 @@ export async function loadBunkerSession(): Promise<BunkerSession | null> {
 export async function setPassphrase(secret: Uint8Array, passphrase: string | null): Promise<void> {
   if (passphrase) await savePassphrase(secret, passphrase)
   else await saveLocalKey(secret) // device mode
+  // History is sealed only in passphrase mode (device mode would be obfuscation).
+  await openAtRest(secret)
+  await resealAll(passphrase !== null)
 }
