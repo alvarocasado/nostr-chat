@@ -14,6 +14,14 @@ const TTL_MS = 24 * 60 * 60 * 1000
 // so it must not stick: look again after a few minutes.
 const NEGATIVE_TTL_MS = 10 * 60 * 1000
 const MAX_DM_RELAYS = 4
+// NIP-17 asks for small DM relay lists (1 to 3): every extra relay is one
+// more place that stores your wraps and sees when they arrive.
+const OWN_DM_RELAYS = 3
+
+/** Our own DM relays: where our 10050 points and our self-copies go. */
+export function ownDmRelays(readRelays: string[]): string[] {
+  return readRelays.slice(0, OWN_DM_RELAYS)
+}
 
 export interface DmCaps {
   nip17: boolean
@@ -65,11 +73,11 @@ export async function ensureOwnDmRelayList(relays: string[]): Promise<void> {
   if (!signer || !signer.caps.nip44) return
   try {
     const existing = await fetchEvent(relays, { kinds: [DM_RELAY_LIST_KIND], authors: [signer.pubkey], limit: 1 })
+    const wanted = ownDmRelays(relays)
     if (existing) {
       const current = parseDmRelayList(existing)
-      const wanted = relays.slice(0, 4)
       if (current.length === wanted.length && wanted.every(u => current.includes(u))) return
     }
-    await publishEvent(relays, await buildDmRelayListEvent(relays))
+    await publishEvent(relays, await buildDmRelayListEvent(wanted))
   } catch { /* best-effort; retried next login */ }
 }
