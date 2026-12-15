@@ -45,7 +45,11 @@ export interface NotificationSettings {
   callSound: boolean
   dndEnabled: boolean
   dndUntil: number | null  // epoch ms; null = indefinite
+  /** What a banner shows: sender and text, sender only, or neither. Missing = 'full'. */
+  preview?: NotificationPreview
 }
+
+export type NotificationPreview = 'full' | 'sender' | 'none'
 
 const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   dmEnabled: true,

@@ -3,6 +3,8 @@ import { getDisplayName } from './fileUtils'
 
 export type NotifType = 'dm' | 'mention' | 'channel'
 
+const APP_NAME = 'Nostr Chat'
+
 function playSound(type: NotifType) {
   try {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
@@ -85,9 +87,16 @@ export function fireNotification(
   // Contextual suppression: app focused AND user is already viewing this chat
   if (document.visibilityState === 'visible' && activeChatId === chatId) return
 
-  const n = new Notification(title, {
-    body: body.length > 120 ? body.slice(0, 120) + '…' : body,
-    icon: icon || `${import.meta.env.BASE_URL}favicon.ico`,
+  // A banner can show on a locked screen, so the user picks how much it says.
+  const preview = ns.preview ?? 'full'
+  const shown = preview === 'none'
+    ? { title: APP_NAME, body: 'New message', icon: undefined }
+    : preview === 'sender'
+      ? { title, body: 'New message', icon }
+      : { title, body: body.length > 120 ? body.slice(0, 120) + '…' : body, icon }
+  const n = new Notification(shown.title, {
+    body: shown.body,
+    icon: shown.icon || `${import.meta.env.BASE_URL}favicon.ico`,
     tag: chatId,
   })
   n.onclick = () => { window.focus(); n.close() }
@@ -114,10 +123,10 @@ export function fireCallNotification(peerPubkey: string): () => void {
     document.visibilityState !== 'visible'
   ) {
     const profile = contacts.find(c => c.pubkey === peerPubkey)?.profile || profiles[peerPubkey]
-    const name = getDisplayName(profile, peerPubkey)
+    const hideSender = ns.preview === 'none'
     const n = new Notification('Incoming Call', {
-      body: `${name} is calling`,
-      icon: profile?.picture || `${import.meta.env.BASE_URL}favicon.ico`,
+      body: hideSender ? 'Someone is calling' : `${getDisplayName(profile, peerPubkey)} is calling`,
+      icon: (!hideSender && profile?.picture) || `${import.meta.env.BASE_URL}favicon.ico`,
       tag: `call-${peerPubkey}`,
     })
     n.onclick = () => { window.focus(); n.close() }
