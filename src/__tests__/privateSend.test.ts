@@ -63,10 +63,18 @@ describe('buildPrivateSend', () => {
     expect(h.buildDMEvent).not.toHaveBeenCalled()
   })
 
+  it('sends wraps only to DM relays, never spread over our write relays', async () => {
+    useNostrStore.setState({ relays: ['wss://r1', 'wss://r2', 'wss://r3', 'wss://r4'], relayModes: {} })
+    h.fetchDmCaps.mockResolvedValue({ nip17: true, relays: ['wss://dm'] })
+    const ps = await buildPrivateSend(PEER, 'hello')
+    expect(ps.publishables[0].relays).toEqual(['wss://dm'])                         // recipient's 10050 only
+    expect(ps.publishables[1].relays).toEqual(['wss://r1', 'wss://r2', 'wss://r3']) // our 3 DM relays
+  })
+
   it('falls back to peer read relays when the 10050 lists none', async () => {
     h.fetchDmCaps.mockResolvedValue({ nip17: true, relays: [] })
     const ps = await buildPrivateSend(PEER, 'hello')
-    expect(ps.publishables[0].relays).toContain('wss://peer-read')
+    expect(ps.publishables[0].relays).toEqual(['wss://peer-read'])
   })
 
   it('never downgrades a chat that already has NIP-17 messages', async () => {
