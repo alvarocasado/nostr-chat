@@ -42,7 +42,7 @@ const wrapS = { id: 'wrapS', kind: 1059 } as Event
 beforeEach(() => {
   vi.clearAllMocks()
   h.caps.nip44 = true
-  useNostrStore.setState({ relays: ['wss://mine'], relayModes: {} })
+  useNostrStore.setState({ relays: ['wss://mine'], relayModes: {}, messages: {} })
   h.buildGiftWraps.mockResolvedValue({ rumorId: 'rumor1', createdAt: 111, wrapForRecipient: wrapR, wrapForSelf: wrapS })
   h.buildDMEvent.mockResolvedValue({ id: 'legacy1', kind: 4, created_at: 222, tags: [['p', PEER]] } as Event)
   h.getPeerRelays.mockResolvedValue({ read: ['wss://peer-read'], write: [] })
@@ -67,6 +67,15 @@ describe('buildPrivateSend', () => {
     h.fetchDmCaps.mockResolvedValue({ nip17: true, relays: [] })
     const ps = await buildPrivateSend(PEER, 'hello')
     expect(ps.publishables[0].relays).toContain('wss://peer-read')
+  })
+
+  it('never downgrades a chat that already has NIP-17 messages', async () => {
+    h.fetchDmCaps.mockResolvedValue({ nip17: false, relays: [] })
+    useNostrStore.setState({ messages: { [PEER]: [{ id: 'm', pubkey: PEER, content: 'hi', createdAt: 1, tags: [], kind: RUMOR_KIND }] } } as never)
+    const ps = await buildPrivateSend(PEER, 'hello')
+    expect(ps.kind).toBe(RUMOR_KIND)
+    expect(ps.publishables[0].relays).toContain('wss://peer-read')
+    expect(h.buildDMEvent).not.toHaveBeenCalled()
   })
 
   it('uses legacy kind 4 when the peer has no 10050', async () => {
