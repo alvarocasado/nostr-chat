@@ -22,11 +22,19 @@ const TAB_LABELS: Record<string, string> = {
   privacy: 'Privacy',
 }
 
+const AUTO_LOCK_OPTIONS = [
+  { minutes: 0, label: 'Never' },
+  { minutes: 5, label: '5 min' },
+  { minutes: 15, label: '15 min' },
+  { minutes: 60, label: '1 hour' },
+]
+
 export function SettingsScreen() {
   const {
     publicKey, npub, nsec, profile, relays, relayModes,
     activeSettingsTab,
     addRelay, removeRelay, updateProfile, setRelayMode,
+    autoLockMinutes, setAutoLockMinutes,
   } = useNostrStore()
 
   const [newRelay, setNewRelay] = useState('')
@@ -460,8 +468,26 @@ export function SettingsScreen() {
                         </button>
                       </div>
                     ) : protection === 'passphrase' ? (
-                      /* Change + Remove passphrase */
+                      /* Auto-lock + Change + Remove passphrase */
                       <div className="space-y-5">
+                        <div className="space-y-2">
+                          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Lock when idle</p>
+                          <p className="text-gray-400 text-xs">Ask for the passphrase again after this long without use. Never during a call.</p>
+                          <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Lock when idle">
+                            {AUTO_LOCK_OPTIONS.map(o => (
+                              <button
+                                key={o.minutes}
+                                role="radio"
+                                aria-checked={autoLockMinutes === o.minutes}
+                                onClick={() => setAutoLockMinutes(o.minutes)}
+                                className={`py-2 border text-xs font-semibold rounded-xl transition-colors ${autoLockMinutes === o.minutes ? 'bg-purple-600 border-purple-500 text-white' : 'bg-gray-900 hover:bg-gray-700 border-gray-700 text-gray-300'}`}
+                              >
+                                {o.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
                         <div className="space-y-3">
                           <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Change passphrase</p>
                           <PassField

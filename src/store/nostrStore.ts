@@ -50,6 +50,7 @@ export interface NotificationSettings {
 }
 
 export type NotificationPreview = 'full' | 'sender' | 'none'
+export const DEFAULT_AUTO_LOCK_MINUTES = 15
 
 const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   dmEnabled: true,
@@ -193,6 +194,9 @@ interface NostrState {
   // Typing indicators (opt-in, reciprocal): the events are signed with our key
   // and p-tag the peer, so every relay sees who we are typing to, live.
   typingIndicatorsEnabled: boolean
+  // Passphrase mode: lock the app after this many idle minutes (0 = never).
+  // Local to this device, not synced.
+  autoLockMinutes: number
 
   // Drafts (session-only, not persisted)
   drafts: Record<string, string>
@@ -241,6 +245,7 @@ interface NostrState {
 
   setReadReceiptsEnabled: (enabled: boolean) => void
   setLinkPreviews: (mode: LinkPreviewMode) => void
+  setAutoLockMinutes: (minutes: number) => void
   setTypingIndicatorsEnabled: (enabled: boolean) => void
   setPeerReadUntil: (peerPubkey: string, readUntil: number) => void
 
@@ -540,6 +545,7 @@ export const useNostrStore = create<NostrState>()(
         readUntilByPeer: {},
         linkPreviews: 'contacts',
         typingIndicatorsEnabled: false,
+        autoLockMinutes: DEFAULT_AUTO_LOCK_MINUTES,
         drafts: {},
         seenAt: {},
         syncedSettingsAt: null,
@@ -647,6 +653,7 @@ export const useNostrStore = create<NostrState>()(
             readUntilByPeer: {},
             linkPreviews: 'contacts',
             typingIndicatorsEnabled: false,
+            autoLockMinutes: DEFAULT_AUTO_LOCK_MINUTES,
             activeCallType: 'none',
           })
           clearSigner()
@@ -866,6 +873,8 @@ export const useNostrStore = create<NostrState>()(
           set({ linkPreviews: mode })
           scheduleSettingsSync()
         },
+
+        setAutoLockMinutes: (minutes) => set({ autoLockMinutes: minutes }),
 
         setTypingIndicatorsEnabled: (enabled) => {
           set({ typingIndicatorsEnabled: enabled })
@@ -1125,6 +1134,7 @@ export const useNostrStore = create<NostrState>()(
         readReceiptsEnabled: state.readReceiptsEnabled,
         readUntilByPeer: state.readUntilByPeer,
         linkPreviews: state.linkPreviews,
+        autoLockMinutes: state.autoLockMinutes,
         typingIndicatorsEnabled: state.typingIndicatorsEnabled,
         deletedMessages: state.deletedMessages,
         editedMessages: state.editedMessages,

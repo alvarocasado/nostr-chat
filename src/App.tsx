@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, lazy, Suspense } from 'react'
 import { X } from 'lucide-react'
 import { useNostrStore } from './store/nostrStore'
 import { LoginScreen } from './components/Auth/LoginScreen'
+import { useAutoLock } from './hooks/useAutoLock'
 import { UnlockScreen } from './components/Auth/UnlockScreen'
 import { Sidebar } from './components/Chat/Sidebar'
 import { MessageThread } from './components/Chat/MessageThread'
@@ -83,6 +84,7 @@ function App() {
   } = useNostrStore()
 
   useGlobalInbox()
+  useAutoLock(!!publicKey && !locked && !isHydrating)
 
   const openCallSettings = useCallback(() => {
     setActiveSettingsTab('calls')
