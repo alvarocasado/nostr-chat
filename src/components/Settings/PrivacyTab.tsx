@@ -11,7 +11,7 @@ const LINK_PREVIEW_OPTIONS: [LinkPreviewMode, string][] = [
 ]
 
 export function PrivacyTab() {
-  const { blockedPubkeys, profiles, unblockPubkey, readReceiptsEnabled, setReadReceiptsEnabled, linkPreviews, setLinkPreviews } = useNostrStore()
+  const { blockedPubkeys, profiles, unblockPubkey, readReceiptsEnabled, setReadReceiptsEnabled, linkPreviews, setLinkPreviews, typingIndicatorsEnabled, setTypingIndicatorsEnabled } = useNostrStore()
 
   return (
     <div className="space-y-4">
@@ -22,6 +22,16 @@ export function PrivacyTab() {
           onChange={setReadReceiptsEnabled}
           label="Send read receipts"
           sublabel="When on, contacts see when you read their direct messages, and you see theirs. Off means neither."
+        />
+      </div>
+
+      <div>
+        <h2 className="text-sm font-semibold text-white mb-1">Typing indicators</h2>
+        <Toggle
+          checked={typingIndicatorsEnabled}
+          onChange={setTypingIndicatorsEnabled}
+          label="Show when I'm typing"
+          sublabel="Typing signals aren't private: relays can see who you're typing to, even in private chats. Off means you don't see others typing either."
         />
       </div>
 

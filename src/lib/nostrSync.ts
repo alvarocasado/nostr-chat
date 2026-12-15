@@ -86,6 +86,7 @@ export interface SyncedSettings {
   dismissedRequests?: Record<string, number>
   readReceiptsEnabled?: boolean
   linkPreviews?: LinkPreviewMode
+  typingIndicatorsEnabled?: boolean
 }
 
 async function buildAppSettingsEvent(settings: SyncedSettings): Promise<Event> {

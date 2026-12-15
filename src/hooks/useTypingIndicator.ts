@@ -20,6 +20,8 @@ export function useTypingIndicator(
   theirPubkey?: string,    // only used for DM subscription filter
 ) {
   const publicKey = useNostrStore(s => s.publicKey)
+  // Opt-in and reciprocal, like read receipts: off means we neither send nor listen.
+  const enabled = useNostrStore(s => s.typingIndicatorsEnabled)
   const readR = useReadRelays()
   const [typists, setTypists] = useState<string[]>([])
   const timers    = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
@@ -27,7 +29,7 @@ export function useTypingIndicator(
 
   // ── receive side ────────────────────────────────────────────────────────────
   useEffect(() => {
-    if (!publicKey) return
+    if (!publicKey || !enabled) return
 
     const filter =
       chatType === 'dm' && theirPubkey
@@ -57,10 +59,11 @@ export function useTypingIndicator(
       timersMap.clear()
       setTypists([])
     }
-  }, [chatType, chatId, theirPubkey, publicKey, readR])
+  }, [chatType, chatId, theirPubkey, publicKey, enabled, readR])
 
   // ── send side (throttled) ────────────────────────────────────────────────
   const notifyTyping = useCallback(() => {
+    if (!enabled) return
     const now = Date.now()
     if (now - lastSent.current < THROTTLE_MS) return
     lastSent.current = now
@@ -69,7 +72,7 @@ export function useTypingIndicator(
       const event = await buildTypingEvent(chatType, chatId)
       void publishEvent(useNostrStore.getState().writeRelays(), event)
     })()
-  }, [chatType, chatId, publicKey])
+  }, [chatType, chatId, publicKey, enabled])
 
   return { typists, notifyTyping }
 }
