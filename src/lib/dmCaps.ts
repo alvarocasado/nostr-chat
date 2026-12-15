@@ -6,9 +6,13 @@
 import type { Event } from 'nostr-tools'
 import { fetchEvent, publishEvent } from './nostr'
 import { requireSigner, getSigner } from './signer'
+import { getPeerRelays, combineRelays } from './peerRelays'
 
 export const DM_RELAY_LIST_KIND = 10050
 const TTL_MS = 24 * 60 * 60 * 1000
+// A miss sends the next message as legacy kind 4 (sender and recipient public),
+// so it must not stick: look again after a few minutes.
+const NEGATIVE_TTL_MS = 10 * 60 * 1000
 const MAX_DM_RELAYS = 4
 
 export interface DmCaps {
@@ -40,16 +44,19 @@ export async function buildDmRelayListEvent(relays: string[]): Promise<Event> {
 
 export async function fetchDmCaps(pubkey: string, discoveryRelays: string[]): Promise<DmCaps> {
   const hit = cache.get(pubkey)
-  if (hit && Date.now() - hit.fetchedAt < TTL_MS) return hit.caps
+  if (hit && Date.now() - hit.fetchedAt < (hit.caps.nip17 ? TTL_MS : NEGATIVE_TTL_MS)) return hit.caps
 
-  let caps: DmCaps = { nip17: false, relays: [] }
   try {
-    const event = await fetchEvent(discoveryRelays, { kinds: [DM_RELAY_LIST_KIND], authors: [pubkey], limit: 1 })
-    if (event) caps = { nip17: true, relays: parseDmRelayList(event) }
-  } catch { /* negative-cache below */ }
-
-  cache.set(pubkey, { caps, fetchedAt: Date.now() })
-  return caps
+    // Also ask the peer's own write relays: that is where their 10050 lives
+    // when they share none of our relays.
+    const peerWrite = (await getPeerRelays(pubkey, discoveryRelays).catch(() => ({ write: [] as string[] }))).write
+    const event = await fetchEvent(combineRelays(discoveryRelays, peerWrite), { kinds: [DM_RELAY_LIST_KIND], authors: [pubkey], limit: 1 })
+    const caps: DmCaps = event ? { nip17: true, relays: parseDmRelayList(event) } : { nip17: false, relays: [] }
+    cache.set(pubkey, { caps, fetchedAt: Date.now() })
+    return caps
+  } catch {
+    return { nip17: false, relays: [] } // lookup failed: not cached, retried next send
+  }
 }
 
 /** Publish our own 10050 once if none exists. Only when the signer can nip44. */

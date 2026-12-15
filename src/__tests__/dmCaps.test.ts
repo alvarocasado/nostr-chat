@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Event } from 'nostr-tools'
 
-const h = vi.hoisted(() => ({ fetchEvent: vi.fn(), publishEvent: vi.fn() }))
+const h = vi.hoisted(() => ({ fetchEvent: vi.fn(), publishEvent: vi.fn(), getPeerRelays: vi.fn() }))
+vi.mock('../lib/peerRelays', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/peerRelays')>()
+  return { ...actual, getPeerRelays: h.getPeerRelays }
+})
 vi.mock('../lib/nostr', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/nostr')>()
   return { ...actual, fetchEvent: h.fetchEvent, publishEvent: h.publishEvent }
@@ -27,7 +31,9 @@ function listEvent(tags: string[][]): Event {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.useRealTimers()
   resetDmCapsCache()
+  h.getPeerRelays.mockResolvedValue({ read: [], write: [] })
 })
 
 describe('parseDmRelayList', () => {
@@ -53,9 +59,27 @@ describe('fetchDmCaps', () => {
     expect(h.fetchEvent).toHaveBeenCalledTimes(1)
   })
 
-  it('fetch failure degrades to not-capable', async () => {
-    h.fetchEvent.mockRejectedValue(new Error('offline'))
+  it('fetch failure degrades to not-capable but is not cached', async () => {
+    h.fetchEvent.mockRejectedValueOnce(new Error('offline'))
     expect(await fetchDmCaps(PEER, RELAYS)).toEqual({ nip17: false, relays: [] })
+    h.fetchEvent.mockResolvedValue(listEvent([['relay', 'wss://dm']]))
+    expect(await fetchDmCaps(PEER, RELAYS)).toEqual({ nip17: true, relays: ['wss://dm'] })
+  })
+
+  it('a miss is looked up again after 10 minutes', async () => {
+    vi.useFakeTimers()
+    h.fetchEvent.mockResolvedValue(null)
+    await fetchDmCaps(PEER, RELAYS)
+    vi.advanceTimersByTime(11 * 60 * 1000)
+    h.fetchEvent.mockResolvedValue(listEvent([['relay', 'wss://dm']]))
+    expect((await fetchDmCaps(PEER, RELAYS)).nip17).toBe(true)
+  })
+
+  it("also asks the peer's own write relays", async () => {
+    h.getPeerRelays.mockResolvedValue({ read: [], write: ['wss://theirs'] })
+    h.fetchEvent.mockResolvedValue(null)
+    await fetchDmCaps(PEER, RELAYS)
+    expect(h.fetchEvent.mock.calls[0][0]).toEqual(['wss://r', 'wss://theirs'])
   })
 })
 
