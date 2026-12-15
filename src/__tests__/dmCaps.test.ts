@@ -90,6 +90,13 @@ describe('ensureOwnDmRelayList', () => {
     expect(h.publishEvent).toHaveBeenCalledTimes(1)
   })
 
+  it('lists at most 3 DM relays (NIP-17 asks for 1 to 3)', async () => {
+    h.fetchEvent.mockResolvedValue(null)
+    await ensureOwnDmRelayList(['wss://1', 'wss://2', 'wss://3', 'wss://4'])
+    const published = h.publishEvent.mock.calls[0][1] as Event
+    expect(published.tags).toEqual([['relay', 'wss://1'], ['relay', 'wss://2'], ['relay', 'wss://3']])
+  })
+
   it('does not republish when one exists and matches the current relay set', async () => {
     h.fetchEvent.mockResolvedValue(listEvent([['relay', 'wss://mine']]))
     await ensureOwnDmRelayList(['wss://mine'])
