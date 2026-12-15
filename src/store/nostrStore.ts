@@ -186,6 +186,9 @@ interface NostrState {
   readReceiptsEnabled: boolean
   readUntilByPeer: Record<string, number>
   linkPreviews: LinkPreviewMode
+  // Typing indicators (opt-in, reciprocal): the events are signed with our key
+  // and p-tag the peer, so every relay sees who we are typing to, live.
+  typingIndicatorsEnabled: boolean
 
   // Drafts (session-only, not persisted)
   drafts: Record<string, string>
@@ -234,6 +237,7 @@ interface NostrState {
 
   setReadReceiptsEnabled: (enabled: boolean) => void
   setLinkPreviews: (mode: LinkPreviewMode) => void
+  setTypingIndicatorsEnabled: (enabled: boolean) => void
   setPeerReadUntil: (peerPubkey: string, readUntil: number) => void
 
   setActiveChat: (id: string, type: ChatType) => void
@@ -374,6 +378,7 @@ export function applySyncResult(
         ...(s.dismissedRequests !== undefined ? { dismissedRequests: s.dismissedRequests } : {}),
         ...(s.readReceiptsEnabled !== undefined ? { readReceiptsEnabled: s.readReceiptsEnabled } : {}),
         ...(s.linkPreviews !== undefined ? { linkPreviews: s.linkPreviews } : {}),
+        ...(s.typingIndicatorsEnabled !== undefined ? { typingIndicatorsEnabled: s.typingIndicatorsEnabled } : {}),
         syncedSettingsAt: result.settings.createdAt,
       })
       if (s.callsSettings) {
@@ -467,7 +472,7 @@ export const useNostrStore = create<NostrState>()(
       const scheduleSettingsSync = () => {
         debounce('settings', () => {
           void (async () => {
-            const { notificationSettings, mutedChats, blockedPubkeys, dismissedRequests, readReceiptsEnabled, linkPreviews } = get()
+            const { notificationSettings, mutedChats, blockedPubkeys, dismissedRequests, readReceiptsEnabled, linkPreviews, typingIndicatorsEnabled } = get()
             if (!getSigner()) return
             const now = Math.floor(Date.now() / 1000)
             const [turnMode, turnMetered, turnCustom] = await Promise.all([
@@ -486,7 +491,7 @@ export const useNostrStore = create<NostrState>()(
             }
             const wr = get().writeRelays()
             void Promise.all([
-              publishAppSettings({ notificationSettings, mutedChats, callsSettings, blockedPubkeys, dismissedRequests, readReceiptsEnabled, linkPreviews }, wr),
+              publishAppSettings({ notificationSettings, mutedChats, callsSettings, blockedPubkeys, dismissedRequests, readReceiptsEnabled, linkPreviews, typingIndicatorsEnabled }, wr),
               publishRelayList(wr, get().relays, get().relayModes),
             ]).then(() => set({ syncedSettingsAt: now })).catch(() => {})
           })()
@@ -530,6 +535,7 @@ export const useNostrStore = create<NostrState>()(
         readReceiptsEnabled: false,
         readUntilByPeer: {},
         linkPreviews: 'contacts',
+        typingIndicatorsEnabled: false,
         drafts: {},
         seenAt: {},
         syncedSettingsAt: null,
@@ -636,6 +642,7 @@ export const useNostrStore = create<NostrState>()(
             readReceiptsEnabled: false,
             readUntilByPeer: {},
             linkPreviews: 'contacts',
+            typingIndicatorsEnabled: false,
             activeCallType: 'none',
           })
           clearSigner()
@@ -853,6 +860,11 @@ export const useNostrStore = create<NostrState>()(
 
         setLinkPreviews: (mode) => {
           set({ linkPreviews: mode })
+          scheduleSettingsSync()
+        },
+
+        setTypingIndicatorsEnabled: (enabled) => {
+          set({ typingIndicatorsEnabled: enabled })
           scheduleSettingsSync()
         },
 
@@ -1109,6 +1121,7 @@ export const useNostrStore = create<NostrState>()(
         readReceiptsEnabled: state.readReceiptsEnabled,
         readUntilByPeer: state.readUntilByPeer,
         linkPreviews: state.linkPreviews,
+        typingIndicatorsEnabled: state.typingIndicatorsEnabled,
         deletedMessages: state.deletedMessages,
         editedMessages: state.editedMessages,
       }),
