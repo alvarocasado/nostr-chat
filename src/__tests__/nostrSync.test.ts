@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { fetchAppSettings, buildContactListEvent, buildRelayListEvent, fetchRelayList } from '../lib/nostrSync'
+import { fetchAppSettings, buildContactListEvent, buildRelayListEvent, fetchRelayList, fetchContactList, PRIVATE_CONTACTS_KIND } from '../lib/nostrSync'
 import { fetchEvent } from '../lib/nostr'
 import { nip04, generateSecretKey } from 'nostr-tools'
 import { installTestSigner } from '../test/signer'
@@ -28,15 +28,29 @@ afterEach(() => {
 })
 
 describe('buildContactListEvent', () => {
-  it('excludes pending contacts from p tags', async () => {
+  it('keeps contacts out of public tags and round-trips them privately', async () => {
+    const { signer } = installTestSigner()
     const contacts = [
       { pubkey: 'a'.repeat(64) },
       { pubkey: 'b'.repeat(64), pending: true },
     ]
     const event = await buildContactListEvent(contacts)
-    const pTags = event.tags.filter(t => t[0] === 'p').map(t => t[1])
-    expect(pTags).toContain('a'.repeat(64))
-    expect(pTags).not.toContain('b'.repeat(64))
+    expect(event.kind).toBe(PRIVATE_CONTACTS_KIND)
+    expect(event.tags).toEqual([['d', 'nostr-chat-contacts']])
+    expect(event.content).not.toContain('a'.repeat(64))
+
+    vi.mocked(fetchEvent).mockImplementation(async (_r, f) => (f.kinds?.[0] === PRIVATE_CONTACTS_KIND ? event : null))
+    const list = await fetchContactList(['wss://r'], signer.pubkey)
+    expect(list?.pubkeys).toEqual(['a'.repeat(64)]) // pending contact left out
+  })
+
+  it('still imports a legacy public kind-3 list', async () => {
+    const { signer } = installTestSigner()
+    vi.mocked(fetchEvent).mockImplementation(async (_r, f) => (f.kinds?.[0] === 3
+      ? { id: 'k3', pubkey: signer.pubkey, kind: 3, created_at: 5, tags: [['p', 'c'.repeat(64)]], content: '', sig: '' }
+      : null))
+    const list = await fetchContactList(['wss://r'], signer.pubkey)
+    expect(list).toEqual({ pubkeys: ['c'.repeat(64)], createdAt: 5 })
   })
 })
 
