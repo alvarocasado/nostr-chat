@@ -6,27 +6,57 @@ import { requireSigner } from './signer'
 import type { RelayModes } from './relayRouting'
 import { isHex64 } from './groupMembership'
 
-// ── Kind 3 – NIP-02 contact list ─────────────────────────────────────────────
+// ── Contacts – NIP-51 private follow set (kind 30000) ────────────────────────
+// A kind-3 list is public: anyone can read who the user chats with. Contacts
+// are kept as private NIP-51 items instead, self-encrypted in the content
+// (NIP-44, or NIP-04 for signers without it). The old public kind 3 is still
+// read once on login so existing contacts carry over, but never written.
+
+const CONTACTS_D_TAG = 'nostr-chat-contacts'
+export const PRIVATE_CONTACTS_KIND = 30000
 
 export async function buildContactListEvent(contacts: Contact[]): Promise<Event> {
-  return requireSigner().signEvent({
-    kind: 3,
+  const signer = requireSigner()
+  const plain = JSON.stringify(contacts.filter(c => !c.pending).map(c => ['p', c.pubkey]))
+  const content = signer.caps.nip44
+    ? await signer.nip44Encrypt(signer.pubkey, plain)
+    : await signer.nip04Encrypt(signer.pubkey, plain)
+  return signer.signEvent({
+    kind: PRIVATE_CONTACTS_KIND,
     created_at: Math.floor(Date.now() / 1000),
-    tags: contacts.filter(c => !c.pending).map(c => ['p', c.pubkey]),
-    content: '',
+    tags: [['d', CONTACTS_D_TAG]],
+    content,
   })
+}
+
+async function readPrivateContacts(event: Event): Promise<string[]> {
+  const signer = requireSigner()
+  // NIP-51: NIP-04 ciphertext carries "?iv=", anything else is NIP-44.
+  const plain = event.content.includes('?iv=')
+    ? await signer.nip04Decrypt(signer.pubkey, event.content)
+    : await signer.nip44Decrypt(signer.pubkey, event.content)
+  const tags = JSON.parse(plain) as unknown
+  if (!Array.isArray(tags)) return []
+  return tags
+    .filter((t): t is string[] => Array.isArray(t) && t[0] === 'p' && typeof t[1] === 'string')
+    .map(t => t[1])
 }
 
 export async function fetchContactList(
   relays: string[],
   pubkey: string,
 ): Promise<{ pubkeys: string[]; createdAt: number } | null> {
-  const event = await fetchEvent(relays, { kinds: [3], authors: [pubkey], limit: 1 })
-  if (!event) return null
-  return {
-    pubkeys: event.tags.filter(t => t[0] === 'p' && t[1]).map(t => t[1]),
-    createdAt: event.created_at,
+  const [priv, legacy] = await Promise.all([
+    fetchEvent(relays, { kinds: [PRIVATE_CONTACTS_KIND], authors: [pubkey], '#d': [CONTACTS_D_TAG], limit: 1 }),
+    fetchEvent(relays, { kinds: [3], authors: [pubkey], limit: 1 }),
+  ])
+  const pubkeys = new Set<string>()
+  if (priv) {
+    try { for (const pk of await readPrivateContacts(priv)) pubkeys.add(pk) } catch { /* unreadable */ }
   }
+  if (legacy) for (const t of legacy.tags) if (t[0] === 'p' && t[1]) pubkeys.add(t[1])
+  if (!priv && !legacy) return null
+  return { pubkeys: [...pubkeys], createdAt: Math.max(priv?.created_at ?? 0, legacy?.created_at ?? 0) }
 }
 
 export async function publishContactList(contacts: Contact[], relays: string[]): Promise<void> {
