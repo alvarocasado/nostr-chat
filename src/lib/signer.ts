@@ -7,6 +7,17 @@ export interface SignerCaps {
   nip44: boolean
 }
 
+/** Encrypt with NIP-44, or NIP-04 for a signer that lacks it. NIP-04 has no
+ *  integrity check and is malleable, so it is only the fallback. */
+export async function encryptPreferNip44(signer: Signer, peer: string, plaintext: string): Promise<string> {
+  return signer.caps.nip44 ? signer.nip44Encrypt(peer, plaintext) : signer.nip04Encrypt(peer, plaintext)
+}
+
+/** Decrypt either format: NIP-04 ciphertext carries "?iv=", NIP-44 never does. */
+export async function decryptEither(signer: Signer, peer: string, ciphertext: string): Promise<string> {
+  return ciphertext.includes('?iv=') ? signer.nip04Decrypt(peer, ciphertext) : signer.nip44Decrypt(peer, ciphertext)
+}
+
 export interface Signer {
   type: 'local' | 'nip07' | 'nip46'
   pubkey: string

@@ -32,6 +32,14 @@ describe('parseReadReceiptEvent', () => {
     expect(await parseReadReceiptEvent(event)).toBe(now - 10)
   })
 
+  it('sends NIP-44 and still reads a NIP-04 receipt from an older client', async () => {
+    const signer = getSigner()!
+    const event = await buildReadReceiptEvent(signer.pubkey, 500)
+    expect(event.content).not.toContain('?iv=')
+    const old = await signer.nip04Encrypt(signer.pubkey, JSON.stringify({ read_until: 400 }))
+    expect(await parseReadReceiptEvent({ ...event, content: old })).toBe(400)
+  })
+
   it('returns null for undecryptable content', async () => {
     const me = getSigner()!.pubkey
     const event = await buildReadReceiptEvent(me, 100)

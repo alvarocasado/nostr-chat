@@ -55,6 +55,18 @@ describe('buildContactListEvent', () => {
 })
 
 describe('fetchAppSettings', () => {
+  it('reads settings written with NIP-44 (the format now published)', async () => {
+    const { signer } = installTestSigner()
+    const content = await signer.nip44Encrypt(signer.pubkey, JSON.stringify({ readReceiptsEnabled: true }))
+    expect(content).not.toContain('?iv=')
+    vi.mocked(fetchEvent).mockResolvedValueOnce({
+      id: 'abc', pubkey: signer.pubkey, created_at: 1000, kind: 30078,
+      tags: [['d', 'nostr-chat-settings']], content, sig: 'sig',
+    })
+    const result = await fetchAppSettings(['wss://relay.example.com'])
+    expect(result!.settings.readReceiptsEnabled).toBe(true)
+  })
+
   it('returns callsSettings when present in the decrypted event', async () => {
     const { signer } = installTestSigner()
     const pubkey = signer.pubkey
@@ -70,7 +82,7 @@ describe('fetchAppSettings', () => {
       created_at: 1000,
       kind: 30078,
       tags: [['d', 'nostr-chat-settings']],
-      content: 'encrypted-blob',
+      content: 'encrypted-blob?iv=old-nip04',
       sig: 'sig',
     })
     vi.mocked(nip04.decrypt).mockResolvedValueOnce(JSON.stringify(payload))
@@ -93,7 +105,7 @@ describe('fetchAppSettings', () => {
       created_at: 1000,
       kind: 30078,
       tags: [['d', 'nostr-chat-settings']],
-      content: 'encrypted-blob',
+      content: 'encrypted-blob?iv=old-nip04',
       sig: 'sig',
     })
     vi.mocked(nip04.decrypt).mockResolvedValueOnce(JSON.stringify(payload))
@@ -117,7 +129,7 @@ describe('fetchAppSettings', () => {
       created_at: 1000,
       kind: 30078,
       tags: [['d', 'nostr-chat-settings']],
-      content: 'encrypted-blob',
+      content: 'encrypted-blob?iv=old-nip04',
       sig: 'sig',
     })
     vi.mocked(nip04.decrypt).mockResolvedValueOnce(JSON.stringify(payload))
