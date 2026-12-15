@@ -14,7 +14,7 @@ import {
 } from '../lib/nostr'
 import { installTestSigner } from '../test/signer'
 import { clearSigner } from '../lib/signer'
-import type { Event } from 'nostr-tools'
+import { SimplePool, type Event } from 'nostr-tools'
 
 beforeEach(() => { installTestSigner() })
 afterEach(() => clearSigner())
@@ -132,5 +132,32 @@ describe('getPool', () => {
     const pool = getPool()
     expect(pool.enableReconnect).toBe(true)
     expect(pool.enablePing).toBe(true)
+  })
+})
+
+describe('relay sign-in (NIP-42)', () => {
+  // The test setup stubs subscribeEvents; use the real one against a spied pool.
+  async function realSubscribe() {
+    const actual = await vi.importActual<typeof import('../lib/nostr')>('../lib/nostr')
+    const spy = vi.spyOn(SimplePool.prototype, 'subscribeMany').mockReturnValue({ close() {} } as never)
+    return { subscribe: actual.subscribeEvents, spy }
+  }
+
+  it('answers a sign-in only when reading gift wraps', async () => {
+    const { subscribe, spy } = await realSubscribe()
+    subscribe(['wss://x'], { kinds: [1059], '#p': ['a'.repeat(64)] }, () => {})
+    subscribe(['wss://x'], { kinds: [4] }, () => {})
+    expect(spy.mock.calls[0][2].onauth).toBeTypeOf('function')
+    expect(spy.mock.calls[1][2].onauth).toBeUndefined()
+    spy.mockRestore()
+  })
+
+  it('signs the relay challenge with our key', async () => {
+    const { subscribe, spy } = await realSubscribe()
+    subscribe(['wss://x'], { kinds: [1059] }, () => {})
+    const auth = await spy.mock.calls[0][2].onauth!({ kind: 22242, created_at: 1, tags: [['challenge', 'c']], content: '' })
+    expect(auth.kind).toBe(22242)
+    expect(auth.sig).toMatch(/^[0-9a-f]{128}$/)
+    spy.mockRestore()
   })
 })
