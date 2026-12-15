@@ -2,7 +2,7 @@ import type { LinkPreviewMode } from './linkPreview'
 import type { Event } from 'nostr-tools'
 import { fetchEvent, fetchEvents, publishEvent } from './nostr'
 import type { Contact, NotificationSettings } from '../store/nostrStore'
-import { requireSigner } from './signer'
+import { requireSigner, encryptPreferNip44, decryptEither } from './signer'
 import type { RelayModes } from './relayRouting'
 import { isHex64 } from './groupMembership'
 
@@ -18,9 +18,7 @@ export const PRIVATE_CONTACTS_KIND = 30000
 export async function buildContactListEvent(contacts: Contact[]): Promise<Event> {
   const signer = requireSigner()
   const plain = JSON.stringify(contacts.filter(c => !c.pending).map(c => ['p', c.pubkey]))
-  const content = signer.caps.nip44
-    ? await signer.nip44Encrypt(signer.pubkey, plain)
-    : await signer.nip04Encrypt(signer.pubkey, plain)
+  const content = await encryptPreferNip44(signer, signer.pubkey, plain)
   return signer.signEvent({
     kind: PRIVATE_CONTACTS_KIND,
     created_at: Math.floor(Date.now() / 1000),
@@ -31,10 +29,7 @@ export async function buildContactListEvent(contacts: Contact[]): Promise<Event>
 
 async function readPrivateContacts(event: Event): Promise<string[]> {
   const signer = requireSigner()
-  // NIP-51: NIP-04 ciphertext carries "?iv=", anything else is NIP-44.
-  const plain = event.content.includes('?iv=')
-    ? await signer.nip04Decrypt(signer.pubkey, event.content)
-    : await signer.nip44Decrypt(signer.pubkey, event.content)
+  const plain = await decryptEither(signer, signer.pubkey, event.content)
   const tags = JSON.parse(plain) as unknown
   if (!Array.isArray(tags)) return []
   return tags
@@ -121,7 +116,7 @@ export interface SyncedSettings {
 
 async function buildAppSettingsEvent(settings: SyncedSettings): Promise<Event> {
   const signer = requireSigner()
-  const encrypted = await signer.nip04Encrypt(signer.pubkey, JSON.stringify(settings))
+  const encrypted = await encryptPreferNip44(signer, signer.pubkey, JSON.stringify(settings))
   return signer.signEvent({
     kind: 30078,
     created_at: Math.floor(Date.now() / 1000),
@@ -142,7 +137,7 @@ export async function fetchAppSettings(
   })
   if (!event) return null
   try {
-    const plaintext = await signer.nip04Decrypt(signer.pubkey, event.content)
+    const plaintext = await decryptEither(signer, signer.pubkey, event.content)
     return { settings: JSON.parse(plaintext) as SyncedSettings, createdAt: event.created_at }
   } catch {
     return null
@@ -181,7 +176,7 @@ export async function fetchGroupKeys(relays: string[]): Promise<Record<string, s
     const groupId = event.tags.find(t => t[0] === 'd')?.[1]
     if (!groupId) continue
     try {
-      const parsed = parseKeyBackup(await signer.nip04Decrypt(signer.pubkey, event.content))
+      const parsed = parseKeyBackup(await decryptEither(signer, signer.pubkey, event.content))
       if (parsed) keys[groupId] = parsed
     } catch {
       // corrupt or unrecognised - skip

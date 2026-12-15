@@ -8,7 +8,7 @@ import {
 } from 'nostr-tools'
 import { encryptWithGroupKey } from './groupCrypto'
 import { mentionTags } from './mentions'
-import { requireSigner } from './signer'
+import { requireSigner, encryptPreferNip44 } from './signer'
 
 // Group messages: regular-range kind so relays store full history.
 // The previous kind (10042) sits in NIP-01's replaceable range (10000-19999),
@@ -192,11 +192,12 @@ export async function buildGroupMetadataEvent(
   return requireSigner().signEvent({ kind: 30040, created_at: Math.floor(Date.now() / 1000), tags: [['d', groupId]], content: encrypted })
 }
 
-// Build kind-30041 self-encrypted key backup (NIP-04 with own pubkey as recipient).
+// Build kind-30041 self-encrypted key backup (NIP-44 to own pubkey; NIP-04 only
+// for a signer without NIP-44).
 // Content is JSON {keys:[oldest→newest]}; readers also accept the legacy bare hex.
 export async function buildGroupKeyBackupEvent(groupId: string, keysOldestFirst: string[]): Promise<Event> {
   const signer = requireSigner()
-  const encrypted = await signer.nip04Encrypt(signer.pubkey, JSON.stringify({ keys: keysOldestFirst }))
+  const encrypted = await encryptPreferNip44(signer, signer.pubkey, JSON.stringify({ keys: keysOldestFirst }))
   return signer.signEvent({ kind: 30041, created_at: Math.floor(Date.now() / 1000), tags: [['d', groupId]], content: encrypted })
 }
 
