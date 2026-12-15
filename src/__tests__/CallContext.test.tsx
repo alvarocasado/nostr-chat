@@ -1,6 +1,6 @@
 import { it, expect, vi, beforeEach, afterEach, describe } from 'vitest'
 import { render, screen, act, waitFor } from '@testing-library/react'
-import { finalizeEvent, generateSecretKey, getPublicKey, nip04 } from 'nostr-tools'
+import { finalizeEvent, generateSecretKey, getPublicKey, nip04, nip44 } from 'nostr-tools'
 import type { Event } from 'nostr-tools'
 
 const publishEvent = vi.fn(async (..._args: unknown[]) => {})
@@ -107,7 +107,7 @@ async function startCall() {
 async function deliverCallEnd(reason: 'rejected' | 'busy' | 'ended') {
   const offer = publishEvent.mock.calls.map(c => c[1] as Event).find(e => e.kind === CALL_SIGNAL_KIND)!
   const myPk = getSigner()!.pubkey
-  const { callId } = JSON.parse(await nip04.decrypt(peerSk, myPk, offer.content)) as { callId: string }
+  const { callId } = JSON.parse(nip44.decrypt(offer.content, nip44.getConversationKey(peerSk, myPk))) as { callId: string }
   const content = await nip04.encrypt(peerSk, myPk, JSON.stringify({ type: 'call-end', callId, reason }))
   const event = finalizeEvent(
     { kind: CALL_SIGNAL_KIND, created_at: Math.floor(Date.now() / 1000), tags: [['p', myPk]], content },
@@ -209,7 +209,7 @@ describe('final-review hardening', () => {
     await startCall()
     const offer = publishEvent.mock.calls.map(c => c[1] as Event).find(e => e.kind === CALL_SIGNAL_KIND)!
     const myPk = getSigner()!.pubkey
-    const { callId } = JSON.parse(await nip04.decrypt(peerSk, myPk, offer.content)) as { callId: string }
+    const { callId } = JSON.parse(nip44.decrypt(offer.content, nip44.getConversationKey(peerSk, myPk))) as { callId: string }
     const mallorySk = generateSecretKey()
     const content = await nip04.encrypt(mallorySk, myPk, JSON.stringify({ type: 'call-end', callId, reason: 'rejected' }))
     const forged = finalizeEvent(

@@ -298,17 +298,28 @@ describe('isStaleCallSignal', () => {
 describe('NIP-44 call signals', () => {
   afterEach(() => clearSigner())
 
-  it('sends NIP-04 by default so current clients can still read offers', async () => {
+  it('sends NIP-44 by default', async () => {
     installTestSigner(makeKeypair().sk)
     const event = await buildCallSignalEvent(makeKeypair().pk, OFFER_SIGNAL)
+    expect(event.content).not.toContain('?iv=')
+  })
+
+  it('still reads a NIP-04 signal from an older client', async () => {
+    const sender = makeKeypair()
+    const recipient = makeKeypair()
+    installTestSigner(sender.sk)
+    const event = await buildCallSignalEvent(recipient.pk, OFFER_SIGNAL, false)
     expect(event.content).toContain('?iv=')
+    clearSigner()
+    installTestSigner(recipient.sk)
+    expect(await decryptCallSignal(sender.pk, event.content)).toEqual(OFFER_SIGNAL)
   })
 
   it('round-trips a NIP-44 signal', async () => {
     const sender = makeKeypair()
     const recipient = makeKeypair()
     installTestSigner(sender.sk)
-    const event = await buildCallSignalEvent(recipient.pk, OFFER_SIGNAL, true)
+    const event = await buildCallSignalEvent(recipient.pk, OFFER_SIGNAL)
     expect(event.content).not.toContain('?iv=')
     clearSigner()
     installTestSigner(recipient.sk)
