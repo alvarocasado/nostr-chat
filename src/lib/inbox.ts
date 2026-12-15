@@ -21,6 +21,7 @@ import { parseCallStartPayload } from './groupCall'
 import { parseCallLogPayload, callLogLabel } from './callLog'
 import { isMentioned } from './mentions'
 import { getUserDb } from './userDb'
+import { isExpired } from './expiry'
 import { rumorParticipants, rumorSubject, roomIdFor, MAX_INCOMING_ROOM_SIZE } from './nip17Room'
 
 // Plaintext content limit (channels + decrypted DMs): covers inline attachments
@@ -525,6 +526,7 @@ export async function processDMEvent(
   opts: ProcessOpts,
 ): Promise<void> {
   if (event.content.length > MAX_ENCRYPTED_CONTENT_LEN) return
+  if (isExpired(event.tags)) return // disappearing message whose time has passed
 
   const peer = event.pubkey === myPubkey
     ? event.tags.find(t => t[0] === 'p')?.[1]
@@ -551,7 +553,7 @@ export async function processDMEvent(
 export async function processGiftWrap(event: Event, myPubkey: string, relays: string[], opts: ProcessOpts): Promise<void> {
   if (event.kind !== GIFT_WRAP_KIND) return
   const un = await unwrapGiftWrap(event)
-  if (!un) return
+  if (!un || isExpired(un.tags)) return // disappearing message whose time has passed
   // More than one other person on the rumor: a NIP-17 room, not a 1:1 DM.
   const participants = rumorParticipants(un.senderPubkey, un.tags)
   if (participants.filter(pk => pk !== myPubkey).length > 1) {

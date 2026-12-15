@@ -95,6 +95,15 @@ function App() {
     if (npub) setContactLinkNpub(npub)
   }, [])
 
+  // Disappearing messages: drop expired ones from screen and disk while open.
+  useEffect(() => {
+    if (!publicKey || locked || isHydrating) return
+    const sweep = () => useNostrStore.getState().sweepExpired()
+    sweep()
+    const id = setInterval(sweep, 30_000)
+    return () => clearInterval(id)
+  }, [publicKey, locked, isHydrating])
+
   async function acquireBunkerSigner() {
     try {
       const session = await loadBunkerSession()

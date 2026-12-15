@@ -39,8 +39,8 @@ export interface UnwrappedDM {
   tags: string[][]
 }
 
-export async function buildGiftWraps(recipientPubkey: string, content: string): Promise<GiftWrapResult> {
-  const { rumorId, createdAt, wraps, wrapForSelf } = await buildRumorWraps([recipientPubkey], content)
+export async function buildGiftWraps(recipientPubkey: string, content: string, extraTags: string[][] = []): Promise<GiftWrapResult> {
+  const { rumorId, createdAt, wraps, wrapForSelf } = await buildRumorWraps([recipientPubkey], content, extraTags)
   return { rumorId, createdAt, wrapForRecipient: wraps[0].event, wrapForSelf }
 }
 
@@ -66,6 +66,9 @@ export async function buildRumorWraps(recipients: string[], content: string, ext
   }
   const rumorId = getEventHash(rumor)
   const rumorJson = JSON.stringify({ ...rumor, id: rumorId })
+  // NIP-17: an expiring message also puts the time on the wrap, so relays that
+  // support NIP-40 drop it. Seals keep no tags.
+  const wrapTags = extraTags.filter(t => t[0] === 'expiration')
 
   const wrapFor = async (target: string): Promise<Event> => {
     const seal = await signer.signEvent({
@@ -78,7 +81,7 @@ export async function buildRumorWraps(recipients: string[], content: string, ext
     const wrap = finalizeEvent({
       kind: GIFT_WRAP_KIND,
       created_at: randomPastTimestamp(),
-      tags: [['p', target]],
+      tags: [['p', target], ...wrapTags],
       content: nip44.encrypt(JSON.stringify(seal), nip44.getConversationKey(ephemeralSk, target)),
     }, ephemeralSk)
     ephemeralSk.fill(0)

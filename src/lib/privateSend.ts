@@ -42,7 +42,8 @@ export async function wrapTargets(peer: string, dmRelays: string[], discovery: s
   return combineRelays([], (await getPeerRelays(peer, discovery)).read)
 }
 
-export async function buildPrivateSend(peerPubkey: string, content: string): Promise<PrivateSend> {
+/** extraTags go on the message itself (an expiration tag for disappearing messages). */
+export async function buildPrivateSend(peerPubkey: string, content: string, extraTags: string[][] = []): Promise<PrivateSend> {
   const signer = requireSigner()
   const state = useNostrStore.getState()
   const myWrite = state.writeRelays()
@@ -50,7 +51,7 @@ export async function buildPrivateSend(peerPubkey: string, content: string): Pro
   if (signer.caps.nip44) {
     const caps = await fetchDmCaps(peerPubkey, state.readRelays())
     if (caps.nip17 || chatUsesNip17(peerPubkey)) {
-      const { rumorId, createdAt, wrapForRecipient, wrapForSelf } = await buildGiftWraps(peerPubkey, content)
+      const { rumorId, createdAt, wrapForRecipient, wrapForSelf } = await buildGiftWraps(peerPubkey, content, extraTags)
       // NIP-17: a wrap goes only to the recipient's DM relays (their read
       // relays if they list none), and our copy only to our own DM relays.
       // Spreading wraps over our general write relays put them on relays
@@ -67,7 +68,7 @@ export async function buildPrivateSend(peerPubkey: string, content: string): Pro
     }
   }
 
-  const event = await buildDMEvent(peerPubkey, content)
+  const event = await buildDMEvent(peerPubkey, content, extraTags)
   const peerRead = (await getPeerRelays(peerPubkey, state.readRelays())).read
   return {
     msgId: event.id,
@@ -81,8 +82,8 @@ export async function publishPrivateSend(ps: PrivateSend): Promise<void> {
   await Promise.all(ps.publishables.map(p => publishEvent(p.relays, p.event)))
 }
 
-export async function sendPrivate(content: string, recipientPubkey: string): Promise<PrivateSend> {
-  const ps = await buildPrivateSend(recipientPubkey, content)
+export async function sendPrivate(content: string, recipientPubkey: string, extraTags: string[][] = []): Promise<PrivateSend> {
+  const ps = await buildPrivateSend(recipientPubkey, content, extraTags)
   await publishPrivateSend(ps)
   return ps
 }

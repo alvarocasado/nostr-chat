@@ -1,0 +1,125 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { generateSecretKey, getPublicKey } from 'nostr-tools'
+import { LocalSigner, setSigner } from '../lib/signer'
+import { buildGiftWraps } from '../lib/giftWrap'
+import { useNostrStore, type Message } from '../store/nostrStore'
+import { expirationOf, isExpired, expirationTags } from '../lib/expiry'
+
+vi.mock('../lib/nostr', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/nostr')>()
+  return { ...actual, publishEvent: vi.fn().mockResolvedValue(undefined), fetchEvent: vi.fn().mockResolvedValue(null) }
+})
+vi.mock('../lib/privateSend', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/privateSend')>()
+  return { ...actual, sendPrivate: vi.fn().mockResolvedValue(undefined) }
+})
+
+import { buildDMEvent } from '../lib/nostr'
+import { processGiftWrap, processDMEvent, resetInboxDedup } from '../lib/inbox'
+import { sendPrivate } from '../lib/privateSend'
+import { sendDM } from '../hooks/useNostrSubscriptions'
+
+const skAlice = generateSecretKey()
+const skBob = generateSecretKey()
+const ALICE = getPublicKey(skAlice)
+const BOB = getPublicKey(skBob)
+const RELAYS = ['wss://r']
+const now = () => Math.floor(Date.now() / 1000)
+
+function asAlice() { setSigner(new LocalSigner(new Uint8Array(skAlice))) }
+function asBob() { setSigner(new LocalSigner(new Uint8Array(skBob))) }
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  resetInboxDedup()
+  useNostrStore.setState({
+    publicKey: BOB,
+    messages: {}, contacts: [], profiles: {}, blockedPubkeys: [], dismissedRequests: {}, seenAt: {},
+    groups: [], editedMessages: {}, reactions: {}, disappearingTimers: {},
+  })
+})
+
+describe('expiry helpers', () => {
+  it('reads, checks and builds the expiration tag', () => {
+    expect(expirationOf([['p', 'x'], ['expiration', '1700000000']])).toBe(1700000000)
+    expect(expirationOf([['expiration', 'soon']])).toBeUndefined()
+    expect(isExpired([['expiration', '100']], 100)).toBe(true)
+    expect(isExpired([['expiration', '101']], 100)).toBe(false)
+    expect(isExpired([], 100)).toBe(false)
+    expect(expirationTags(3600, 100)).toEqual([['expiration', '3700']])
+    expect(expirationTags(undefined, 100)).toEqual([])
+  })
+})
+
+describe('receiving disappearing messages', () => {
+  it('puts the expiration on the gift wrap and keeps a message that has not expired', async () => {
+    asAlice()
+    const exp = String(now() + 3600)
+    const { rumorId, wrapForRecipient } = await buildGiftWraps(BOB, 'see you soon', [['expiration', exp]])
+    expect(wrapForRecipient.tags).toContainEqual(['expiration', exp])
+    asBob()
+    await processGiftWrap(wrapForRecipient, BOB, RELAYS, { live: false })
+    const msgs = useNostrStore.getState().messages[ALICE] ?? []
+    expect(msgs.map(m => m.id)).toEqual([rumorId])
+    expect(msgs[0].tags).toContainEqual(['expiration', exp])
+  })
+
+  it('drops a gift-wrapped message whose time has passed', async () => {
+    asAlice()
+    const { wrapForRecipient } = await buildGiftWraps(BOB, 'old secret', [['expiration', String(now() - 1)]])
+    asBob()
+    await processGiftWrap(wrapForRecipient, BOB, RELAYS, { live: false })
+    expect(useNostrStore.getState().messages[ALICE]).toBeUndefined()
+  })
+
+  it('drops an old-style kind 4 message whose time has passed', async () => {
+    asAlice()
+    const event = await buildDMEvent(BOB, 'old secret', [['expiration', String(now() - 1)]])
+    asBob()
+    await processDMEvent(event, BOB, RELAYS, { live: false })
+    expect(useNostrStore.getState().messages[ALICE]).toBeUndefined()
+  })
+})
+
+describe('sweepExpired', () => {
+  const msg = (id: string, createdAt: number, tags: string[][] = []): Message =>
+    ({ id, pubkey: ALICE, content: id, createdAt, tags, kind: 14, decrypted: true })
+
+  it('removes expired messages, their edits and the preview that showed them', () => {
+    useNostrStore.setState({
+      messages: { [ALICE]: [msg('keep', 10), msg('gone', 20, [['expiration', String(now() - 5)]])] },
+      editedMessages: { gone: { by: ALICE, content: 'edited secret', at: 21 } },
+      contacts: [{ pubkey: ALICE, lastMessage: 'gone', lastMessageAt: 20 }],
+    })
+    useNostrStore.getState().sweepExpired()
+    const s = useNostrStore.getState()
+    expect(s.messages[ALICE].map(m => m.id)).toEqual(['keep'])
+    expect(s.editedMessages.gone).toBeUndefined()
+    expect(s.contacts[0].lastMessage).toBeUndefined()
+  })
+
+  it('leaves messages that have not expired alone', () => {
+    const list = [msg('later', 20, [['expiration', String(now() + 60)]])]
+    useNostrStore.setState({ messages: { [ALICE]: list }, contacts: [{ pubkey: ALICE, lastMessage: 'later', lastMessageAt: 20 }] })
+    useNostrStore.getState().sweepExpired()
+    expect(useNostrStore.getState().messages[ALICE]).toBe(list)
+    expect(useNostrStore.getState().contacts[0].lastMessage).toBe('later')
+  })
+})
+
+describe('sending in a chat with a timer', () => {
+  it('tags edits, deletes and reactions with the chat timer', async () => {
+    useNostrStore.getState().setDisappearingTimer(ALICE, 3600)
+    await sendDM('{"type":"edit"}', ALICE)
+    const tags = vi.mocked(sendPrivate).mock.calls[0][2] as string[][]
+    expect(Number(expirationOf(tags)) - now()).toBeGreaterThan(3590)
+  })
+
+  it('sends with no expiration when the timer is off', async () => {
+    useNostrStore.getState().setDisappearingTimer(ALICE, 3600)
+    useNostrStore.getState().setDisappearingTimer(ALICE, 0)
+    await sendDM('hi', ALICE)
+    expect(vi.mocked(sendPrivate).mock.calls[0][2]).toEqual([])
+    expect(useNostrStore.getState().disappearingTimers).toEqual({})
+  })
+})

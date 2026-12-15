@@ -4,6 +4,7 @@ import { recordToMessage, type MessageRecord } from './db'
 import { unsealRecord } from './atRest'
 import { GROUP_MESSAGE_KIND, LEGACY_GROUP_MESSAGE_KIND } from './nostr'
 import { GIFT_WRAP_KIND } from './giftWrap'
+import { isExpired } from './expiry'
 import type { Message } from '../store/nostrStore'
 
 // Gift wraps randomize created_at up to two days into the past (NIP-59), so a
@@ -62,6 +63,8 @@ export async function pageOlderFromDexie(
     .reverse()
     .limit(limit)
     .toArray()
-  const opened = await Promise.all(records.map(unsealRecord))
-  return opened.filter((r): r is MessageRecord => r !== null).map(recordToMessage).reverse()
+  const opened = (await Promise.all(records.map(unsealRecord))).filter((r): r is MessageRecord => r !== null)
+  const expired = opened.filter(r => isExpired(r.tags))
+  if (expired.length > 0) void db.messages.bulkDelete(expired.map(r => r.id))
+  return opened.filter(r => !isExpired(r.tags)).map(recordToMessage).reverse()
 }

@@ -105,6 +105,7 @@ export interface CallsSyncedSettings {
 export interface SyncedSettings {
   notificationSettings?: NotificationSettings
   mutedChats?: Record<string, number | null>
+  disappearingTimers?: Record<string, number>
   relays?: string[]
   callsSettings?: CallsSyncedSettings
   blockedPubkeys?: string[]
