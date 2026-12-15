@@ -4,10 +4,9 @@
 // message is gift-wrapped once per member, so rooms are for small groups.
 import { buildRumorWraps, RUMOR_KIND } from './giftWrap'
 import { fetchDmCaps } from './dmCaps'
-import { combineRelays, getPeerRelays } from './peerRelays'
 import { requireSigner } from './signer'
 import { isHex64 } from './groupMembership'
-import type { PrivateSend } from './privateSend'
+import { wrapTargets, selfWrapRelays, type PrivateSend } from './privateSend'
 import { useNostrStore } from '../store/nostrStore'
 
 export const ROOM_ID_PREFIX = 'nip17:'
@@ -49,7 +48,6 @@ export async function buildRoomSend(memberPubkeys: string[], content: string, su
   const signer = requireSigner()
   if (!signer.caps.nip44) throw new Error('Your signer cannot send private group messages')
   const state = useNostrStore.getState()
-  const myWrite = state.writeRelays()
   const others = memberPubkeys.filter(pk => pk !== signer.pubkey)
 
   const caps = await Promise.all(others.map(pk => fetchDmCaps(pk, state.readRelays())))
@@ -60,8 +58,7 @@ export async function buildRoomSend(memberPubkeys: string[], content: string, su
   }
 
   // Same delivery rule as 1:1 DMs: their 10050 relays, else their read relays.
-  const targets = await Promise.all(others.map(async (pk, i) => combineRelays(myWrite,
-    caps[i].relays.length > 0 ? caps[i].relays : (await getPeerRelays(pk, state.readRelays())).read)))
+  const targets = await Promise.all(others.map((pk, i) => wrapTargets(pk, caps[i].relays, state.readRelays())))
   const { rumorId, createdAt, wraps, wrapForSelf } =
     await buildRumorWraps(others, content, [...(subject ? [['subject', subject]] : []), ...extraTags])
   return {
@@ -70,7 +67,7 @@ export async function buildRoomSend(memberPubkeys: string[], content: string, su
     kind: RUMOR_KIND,
     publishables: [
       ...wraps.map((w, i) => ({ event: w.event, relays: targets[i] })),
-      { event: wrapForSelf, relays: myWrite },
+      { event: wrapForSelf, relays: selfWrapRelays() },
     ],
   }
 }

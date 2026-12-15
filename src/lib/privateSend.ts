@@ -5,7 +5,7 @@
 import type { Event } from 'nostr-tools'
 import { buildDMEvent, publishEvent } from './nostr'
 import { buildGiftWraps, RUMOR_KIND } from './giftWrap'
-import { fetchDmCaps } from './dmCaps'
+import { fetchDmCaps, ownDmRelays } from './dmCaps'
 import { getPeerRelays, combineRelays } from './peerRelays'
 import { requireSigner } from './signer'
 import { useNostrStore } from '../store/nostrStore'
@@ -28,6 +28,20 @@ function chatUsesNip17(peerPubkey: string): boolean {
   return (useNostrStore.getState().messages[peerPubkey] ?? []).some(m => m.kind === RUMOR_KIND)
 }
 
+/** Where our own copy of a wrap goes: our DM relays (our write relays if we
+ *  have no read relays at all). */
+export function selfWrapRelays(): string[] {
+  const state = useNostrStore.getState()
+  const dm = ownDmRelays(state.readRelays())
+  return dm.length > 0 ? dm : state.writeRelays()
+}
+
+/** Where a wrap for `peer` goes: their 10050 relays, else their read relays. */
+export async function wrapTargets(peer: string, dmRelays: string[], discovery: string[]): Promise<string[]> {
+  if (dmRelays.length > 0) return dmRelays
+  return combineRelays([], (await getPeerRelays(peer, discovery)).read)
+}
+
 /** extraTags go on the message itself (an expiration tag for disappearing messages). */
 export async function buildPrivateSend(peerPubkey: string, content: string, extraTags: string[][] = []): Promise<PrivateSend> {
   const signer = requireSigner()
@@ -38,16 +52,17 @@ export async function buildPrivateSend(peerPubkey: string, content: string, extr
     const caps = await fetchDmCaps(peerPubkey, state.readRelays())
     if (caps.nip17 || chatUsesNip17(peerPubkey)) {
       const { rumorId, createdAt, wrapForRecipient, wrapForSelf } = await buildGiftWraps(peerPubkey, content, extraTags)
-      const recipientRelays = caps.relays.length > 0
-        ? combineRelays(myWrite, caps.relays)
-        : combineRelays(myWrite, (await getPeerRelays(peerPubkey, state.readRelays())).read)
+      // NIP-17: a wrap goes only to the recipient's DM relays (their read
+      // relays if they list none), and our copy only to our own DM relays.
+      // Spreading wraps over our general write relays put them on relays
+      // the recipient never reads, for anyone to collect.
       return {
         msgId: rumorId,
         createdAt,
         kind: RUMOR_KIND,
         publishables: [
-          { event: wrapForRecipient, relays: recipientRelays },
-          { event: wrapForSelf, relays: myWrite },
+          { event: wrapForRecipient, relays: await wrapTargets(peerPubkey, caps.relays, state.readRelays()) },
+          { event: wrapForSelf, relays: selfWrapRelays() },
         ],
       }
     }

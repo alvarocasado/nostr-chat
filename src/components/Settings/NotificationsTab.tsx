@@ -1,7 +1,13 @@
 import { useState } from 'react'
 import { Bell, BellOff, Volume2, VolumeX, Check, AlertCircle } from 'lucide-react'
-import { useNostrStore } from '../../store/nostrStore'
+import { useNostrStore, type NotificationPreview } from '../../store/nostrStore'
 import { requestNotificationPermission } from '../../lib/notifications'
+
+const PREVIEW_OPTIONS: { value: NotificationPreview; label: string }[] = [
+  { value: 'full', label: 'Name and message' },
+  { value: 'sender', label: 'Name only' },
+  { value: 'none', label: 'Nothing' },
+]
 
 const DND_PRESETS: { label: string; ms: number | null }[] = [
   { label: '1 hour',   ms: 60 * 60 * 1000 },
@@ -106,6 +112,27 @@ export function NotificationsTab() {
           <span>Notifications blocked — enable them in your browser settings.</span>
         </div>
       )}
+
+      {/* What a banner shows */}
+      <Section title="Banner content">
+        <p className="text-xs text-gray-500 pb-1">Banners can appear on your lock screen. Choose what they show.</p>
+        <div className="grid grid-cols-3 gap-2 pb-1" role="radiogroup" aria-label="Banner content">
+          {PREVIEW_OPTIONS.map(o => {
+            const selected = (ns.preview ?? 'full') === o.value
+            return (
+              <button
+                key={o.value}
+                role="radio"
+                aria-checked={selected}
+                onClick={() => updateNotificationSettings({ preview: o.value })}
+                className={`py-2 border text-xs font-semibold rounded-xl transition-colors ${selected ? 'bg-purple-600 border-purple-500 text-white' : 'bg-gray-900 hover:bg-gray-700 border-gray-700 text-gray-300'}`}
+              >
+                {o.label}
+              </button>
+            )
+          })}
+        </div>
+      </Section>
 
       {/* DMs */}
       <Section title="Direct Messages">

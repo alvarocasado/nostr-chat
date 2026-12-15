@@ -4,11 +4,13 @@ import {
   nip19,
   SimplePool,
   type Event,
+  type EventTemplate,
   type Filter,
+  type VerifiedEvent,
 } from 'nostr-tools'
 import { encryptWithGroupKey } from './groupCrypto'
 import { mentionTags } from './mentions'
-import { requireSigner } from './signer'
+import { requireSigner, getSigner } from './signer'
 
 // Group messages: regular-range kind so relays store full history.
 // The previous kind (10042) sits in NIP-01's replaceable range (10000-19999),
@@ -132,6 +134,19 @@ export async function fetchEvent(relays: string[], filter: Filter): Promise<Even
   return p.get(relays, filter)
 }
 
+// NIP-42: a relay that follows NIP-17 serves gift wraps (kind 1059) only to
+// the user they are addressed to, after a sign-in. Answer that only when
+// reading wraps, never on publish: signing in to the recipient's relay while
+// sending would tell it who the sender is, which the gift wrap hides.
+const GIFT_WRAP_READ_KIND = 1059
+
+function authFor(filter: Filter): ((t: EventTemplate) => Promise<VerifiedEvent>) | undefined {
+  if (!filter.kinds?.includes(GIFT_WRAP_READ_KIND)) return undefined
+  const signer = getSigner()
+  if (!signer) return undefined
+  return t => signer.signEvent(t) as Promise<VerifiedEvent>
+}
+
 // Subscribe to events with a single filter
 export function subscribeEvents(
   relays: string[],
@@ -143,6 +158,7 @@ export function subscribeEvents(
   return p.subscribeMany(relays, filter, {
     onevent: onEvent,
     oneose: onEose,
+    onauth: authFor(filter),
   })
 }
 
@@ -160,6 +176,7 @@ export async function fetchEvents(relays: string[], filter: Filter): Promise<Eve
     const sub = p.subscribeMany(relays, filter, {
       onevent: (e) => events.push(e),
       oneose: () => { sub.close(); resolve() },
+      onauth: authFor(filter),
     })
   })
   return events
