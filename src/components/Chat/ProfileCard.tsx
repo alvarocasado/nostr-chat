@@ -5,13 +5,15 @@ import { useNostrStore } from '../../store/nostrStore'
 import { Avatar } from './Avatar'
 import { getDisplayName } from '../../lib/fileUtils'
 import { verifyNip05 } from '../../lib/nip05'
+import { shouldAutoLoadMedia } from '../../lib/linkPreview'
 
 export function ProfileCard() {
   const {
     viewingProfilePubkey, setViewingProfilePubkey,
-    profiles, contacts, publicKey,
+    profiles, contacts, publicKey, linkPreviews,
     setActiveChat, addContact,
   } = useNostrStore()
+  const [pictureShownFor, setPictureShownFor] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
   const [verified, setVerified] = useState<boolean | null>(null)
 
@@ -31,6 +33,10 @@ export function ProfileCard() {
   const profile = profiles[viewingProfilePubkey] ?? contacts.find(c => c.pubkey === viewingProfilePubkey)?.profile
   const name = getDisplayName(profile, viewingProfilePubkey, 16)
   const isOwnProfile = viewingProfilePubkey === publicKey
+  const showPicture = pictureShownFor === viewingProfilePubkey
+  const pictureAutoLoads = shouldAutoLoadMedia(
+    linkPreviews, isOwnProfile, contacts.some(c => c.pubkey === viewingProfilePubkey && !c.pending),
+  )
 
   let npub = ''
   try { npub = nip19.npubEncode(viewingProfilePubkey) } catch { /* ignore */ }
@@ -68,9 +74,14 @@ export function ProfileCard() {
 
         <div className="p-5 space-y-4">
           <div className="flex items-center gap-4">
-            <Avatar picture={profile?.picture} name={name} pubkey={viewingProfilePubkey} size="lg" />
+            <Avatar picture={profile?.picture} name={name} pubkey={viewingProfilePubkey} size="lg" load={showPicture} />
             <div className="min-w-0">
               <p className="text-white font-semibold text-base truncate">{name}</p>
+              {profile?.picture && !showPicture && !pictureAutoLoads && (
+                <button onClick={() => setPictureShownFor(viewingProfilePubkey)} className="text-xs text-purple-400 hover:text-purple-300">
+                  Show picture
+                </button>
+              )}
               {profile?.nip05 && (
                 <p className="flex items-center gap-1 text-sm min-w-0">
                   {verified === true ? (

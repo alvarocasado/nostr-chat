@@ -1,9 +1,14 @@
+import { useNostrStore } from '../../store/nostrStore'
+import { shouldAutoLoadMedia } from '../../lib/linkPreview'
+
 interface AvatarProps {
   picture?: string
   name?: string
   pubkey: string
   size?: 'sm' | 'md' | 'lg'
   onClick?: () => void
+  /** Load the picture even for a stranger (the user asked to see it). */
+  load?: boolean
 }
 
 const sizeClasses = {
@@ -37,10 +42,15 @@ function isSafeImageUrl(url: string): boolean {
   }
 }
 
-export function Avatar({ picture, name, pubkey, size = 'md', onClick }: AvatarProps) {
+export function Avatar({ picture, name, pubkey, size = 'md', onClick, load }: AvatarProps) {
+  // A stranger's picture URL points at a server they choose, which learns our
+  // IP and when we looked. Same rule as message media: own, contacts, or "all".
+  const autoLoad = useNostrStore(s => shouldAutoLoadMedia(
+    s.linkPreviews, pubkey === s.publicKey, s.contacts.some(c => c.pubkey === pubkey && !c.pending),
+  ))
   const clickClass = onClick ? 'cursor-pointer hover:opacity-80 transition-opacity' : ''
 
-  if (picture && isSafeImageUrl(picture)) {
+  if (picture && isSafeImageUrl(picture) && (load || autoLoad)) {
     return (
       <img
         src={picture}
