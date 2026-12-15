@@ -48,10 +48,11 @@ export interface CallSignal {
   iceServers?: RTCIceServer[]
 }
 
-// NIP-44 call signals, rolled out in two steps: this release reads both
-// NIP-04 and NIP-44 signals; flip this once every client you call runs it,
-// since an older client can't read a NIP-44 offer and the call would never ring.
-export const SEND_NIP44_CALL_SIGNALS = false
+// NIP-44 call signals, rolled out in two steps: the Nov 27 release taught
+// every client to read both NIP-04 and NIP-44 signals; this sends NIP-44.
+// NIP-04 has no authentication and is malleable, so it stays only as the
+// fallback for a signer that can't do NIP-44.
+export const SEND_NIP44_CALL_SIGNALS = true
 
 /** NIP-04 ciphertext is `base64?iv=base64`; NIP-44 is a single base64 payload. */
 export function isNip04Ciphertext(content: string): boolean {
