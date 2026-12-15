@@ -13,6 +13,7 @@ import {
   type NostrProfile,
 } from '../lib/nostr'
 import { sendPrivate } from '../lib/privateSend'
+import { expirationTags } from '../lib/expiry'
 import { encryptWithGroupKey } from '../lib/groupCrypto'
 import { serializeReaction } from '../lib/reactions'
 import { serializeCallStart } from '../lib/groupCall'
@@ -276,9 +277,11 @@ export async function sendChannelMessage(
   return event
 }
 
-// Send a DM (gated: gift-wrapped when possible, legacy kind-4 otherwise)
+// Send a DM (gated: gift-wrapped when possible, legacy kind-4 otherwise).
+// In a chat with a disappearing timer, edits, deletes and reactions expire too.
 export async function sendDM(content: string, recipientPubkey: string) {
-  return sendPrivate(content, recipientPubkey)
+  const timer = useNostrStore.getState().disappearingTimers[recipientPubkey]
+  return sendPrivate(content, recipientPubkey, expirationTags(timer))
 }
 
 // ─── Reactions ───────────────────────────────────────────────────────────────

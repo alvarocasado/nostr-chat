@@ -45,7 +45,7 @@ export function rumorSubject(tags: string[][]): string | undefined {
  * Throws if a member has no kind-10050 relay list, because their client
  * cannot read gift wraps and would silently miss the message.
  */
-export async function buildRoomSend(memberPubkeys: string[], content: string, subject?: string): Promise<PrivateSend> {
+export async function buildRoomSend(memberPubkeys: string[], content: string, subject?: string, extraTags: string[][] = []): Promise<PrivateSend> {
   const signer = requireSigner()
   if (!signer.caps.nip44) throw new Error('Your signer cannot send private group messages')
   const state = useNostrStore.getState()
@@ -63,7 +63,7 @@ export async function buildRoomSend(memberPubkeys: string[], content: string, su
   const targets = await Promise.all(others.map(async (pk, i) => combineRelays(myWrite,
     caps[i].relays.length > 0 ? caps[i].relays : (await getPeerRelays(pk, state.readRelays())).read)))
   const { rumorId, createdAt, wraps, wrapForSelf } =
-    await buildRumorWraps(others, content, subject ? [['subject', subject]] : [])
+    await buildRumorWraps(others, content, [...(subject ? [['subject', subject]] : []), ...extraTags])
   return {
     msgId: rumorId,
     createdAt,

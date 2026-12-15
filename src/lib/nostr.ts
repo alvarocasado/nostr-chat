@@ -62,13 +62,13 @@ export async function buildProfileEvent(profile: {
 }
 
 // Build kind-4 (encrypted DM) - NIP-04
-export async function buildDMEvent(recipientPubkey: string, content: string): Promise<Event> {
+export async function buildDMEvent(recipientPubkey: string, content: string, extraTags: string[][] = []): Promise<Event> {
   const signer = requireSigner()
   const encryptedContent = await signer.nip04Encrypt(recipientPubkey, content)
   return signer.signEvent({
     kind: 4,
     created_at: Math.floor(Date.now() / 1000),
-    tags: [['p', recipientPubkey]],
+    tags: [['p', recipientPubkey], ...extraTags],
     content: encryptedContent,
   })
 }

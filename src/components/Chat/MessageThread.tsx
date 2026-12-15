@@ -36,6 +36,7 @@ import { getMediaServer } from '../../lib/blossom'
 import { useAudioRecorder, MAX_RECORDING_SECONDS } from '../../hooks/useAudioRecorder'
 import { AudioMessage } from './AudioMessage'
 import { formatDuration } from '../../lib/format'
+import { expirationTags } from '../../lib/expiry'
 
 
 function ChannelHeader({ channelId, onOpenGallery }: { channelId: string; onOpenGallery: () => void }) {
@@ -573,8 +574,9 @@ function DMThread({ theirPubkey }: { theirPubkey: string }) {
   const handleSend = async (content: string) => {
     if (!thread.guarded()) return
     if (isPending) acceptRequest()
-    const ps = await buildPrivateSend(theirPubkey, content)
-    await thread.publishPrivate(ps, { content, recipientPubkey: theirPubkey, decrypted: true })
+    const exp = expirationTags(useNostrStore.getState().disappearingTimers[theirPubkey])
+    const ps = await buildPrivateSend(theirPubkey, content, exp)
+    await thread.publishPrivate(ps, { content, recipientPubkey: theirPubkey, decrypted: true, tags: [['p', theirPubkey], ...exp] })
   }
 
   return (
@@ -719,7 +721,8 @@ function RoomThread({ group }: { group: Group }) {
   const roomId = group.id
   const members = group.memberPubkeys
 
-  const sendRoom = async (content: string) => publishPrivateSend(await buildRoomSend(members, content))
+  const roomExpiry = () => expirationTags(useNostrStore.getState().disappearingTimers[roomId])
+  const sendRoom = async (content: string) => publishPrivateSend(await buildRoomSend(members, content, undefined, roomExpiry()))
   const thread = useChatThread(roomId, {
     canAct: () => signerCaps.nip44,
     targetRelays: () => [],
@@ -730,8 +733,9 @@ function RoomThread({ group }: { group: Group }) {
   const handleSend = async (content: string) => {
     if (!thread.guarded()) return
     // Announce a name typed here once; the self copy coming back clears the flag.
-    const ps = await buildRoomSend(members, content, group.subjectPending ? group.name : undefined)
-    await thread.publishPrivate(ps, { content, decrypted: true })
+    const exp = roomExpiry()
+    const ps = await buildRoomSend(members, content, group.subjectPending ? group.name : undefined, exp)
+    await thread.publishPrivate(ps, { content, decrypted: true, tags: exp })
   }
 
   return (

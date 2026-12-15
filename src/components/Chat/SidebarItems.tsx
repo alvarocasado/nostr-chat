@@ -1,9 +1,11 @@
 import { useState, useRef, useEffect } from 'react'
-import { Hash, MessageCircle, Users, BellOff, Bell } from 'lucide-react'
+import { Hash, MessageCircle, Users, BellOff, Bell, Timer } from 'lucide-react'
 import { useNostrStore, type Channel, type Contact, type Message, type ChatType, type Group } from '../../store/nostrStore'
 import { Avatar } from './Avatar'
 import { getDisplayName, getPreviewText } from '../../lib/fileUtils'
 import { formatDistanceToNowStrict } from 'date-fns'
+import { DISAPPEARING_OPTIONS } from '../../lib/expiry'
+import { isRoomId } from '../../lib/nip17Room'
 
 function formatTime(ts?: number) {
   if (!ts) return ''
@@ -85,14 +87,10 @@ const MUTE_OPTIONS: { label: string; ms: number | null }[] = [
   { label: 'Always',   ms: null },
 ]
 
-function MuteButton({ chatId }: { chatId: string }) {
-  const { mutedChats, muteChatUntil, unmuteChat } = useNostrStore()
+/** A row's small pop-up menu: open state plus close on an outside click. */
+function useRowMenu() {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
-
-  const muteUntil = mutedChats[chatId]
-  const isMuted = muteUntil !== undefined && (muteUntil === null || Date.now() < muteUntil)
-
   useEffect(() => {
     if (!open) return
     const handler = (e: MouseEvent) => {
@@ -101,6 +99,15 @@ function MuteButton({ chatId }: { chatId: string }) {
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
   }, [open])
+  return { open, setOpen, ref }
+}
+
+function MuteButton({ chatId }: { chatId: string }) {
+  const { mutedChats, muteChatUntil, unmuteChat } = useNostrStore()
+  const { open, setOpen, ref } = useRowMenu()
+
+  const muteUntil = mutedChats[chatId]
+  const isMuted = muteUntil !== undefined && (muteUntil === null || Date.now() < muteUntil)
 
   return (
     <div ref={ref} className="relative flex-shrink-0" onClick={e => e.stopPropagation()}>
@@ -134,6 +141,52 @@ function MuteButton({ chatId }: { chatId: string }) {
                 setOpen(false)
               }}
               className="w-full text-left px-3 py-2 text-sm text-gray-300 hover:bg-white/5 transition-colors"
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Disappearing-message timer for a 1:1 chat or private room. */
+function DisappearingButton({ chatId }: { chatId: string }) {
+  const seconds = useNostrStore(s => s.disappearingTimers[chatId] ?? 0)
+  const setTimer = useNostrStore(s => s.setDisappearingTimer)
+  const { open, setOpen, ref } = useRowMenu()
+  const current = DISAPPEARING_OPTIONS.find(o => o.seconds === seconds)
+
+  return (
+    <div ref={ref} className="relative flex-shrink-0" onClick={e => e.stopPropagation()}>
+      <button
+        onClick={() => setOpen(v => !v)}
+        title={seconds > 0 ? `Messages disappear after ${current?.label ?? 'a while'}` : 'Disappearing messages'}
+        aria-label="Disappearing messages"
+        className={`p-1.5 rounded-lg transition-colors ${
+          seconds > 0
+            ? 'text-purple-400 hover:text-purple-300 hover:bg-purple-500/10'
+            : 'text-gray-600 hover:text-gray-400 hover:bg-white/5 opacity-0 group-hover:opacity-100'
+        }`}
+      >
+        <Timer size={13} />
+      </button>
+
+      {open && (
+        <div role="menu" className="absolute right-0 top-8 z-50 bg-gray-800 border border-gray-700 rounded-xl shadow-xl py-1 w-56">
+          <p className="px-3 py-2 text-xs text-gray-400">
+            New messages you send here disappear after this time. Apps without this feature may keep them.
+          </p>
+          {DISAPPEARING_OPTIONS.map(opt => (
+            <button
+              key={opt.label}
+              role="menuitemradio"
+              aria-checked={opt.seconds === seconds}
+              onClick={() => { setTimer(chatId, opt.seconds); setOpen(false) }}
+              className={`w-full text-left px-3 py-2 text-sm hover:bg-white/5 transition-colors ${
+                opt.seconds === seconds ? 'text-purple-300' : 'text-gray-300'
+              }`}
             >
               {opt.label}
             </button>
@@ -237,7 +290,8 @@ export function ContactItem({ contact, isActive, onSelect }: { contact: Contact;
           </span>
         )}
       </div>
-      <div className="absolute right-2 top-1/2 -translate-y-1/2">
+      <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
+        <DisappearingButton chatId={contact.pubkey} />
         <MuteButton chatId={contact.pubkey} />
       </div>
     </div>
@@ -284,7 +338,8 @@ export function GroupItem({ group, isActive, onSelect }: { group: Group; isActiv
           </span>
         )}
       </button>
-      <div className="absolute right-2 top-1/2 -translate-y-1/2">
+      <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
+        {isRoomId(group.id) && <DisappearingButton chatId={group.id} />}
         <MuteButton chatId={group.id} />
       </div>
     </div>

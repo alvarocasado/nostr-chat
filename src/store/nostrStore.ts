@@ -19,6 +19,7 @@ import { saveLocalKey, clearLocalKey, hasLocalKey, keyProtection, saveBunkerSess
 import { messageToRecord, recordToMessage, type MessageRecord } from '../lib/db'
 import { isAtRestLocked, openAtRest, resealAll, seal, sealRecord, unseal, unsealRecord, clearAtRest } from '../lib/atRest'
 import { INITIAL_PAGE } from '../lib/pagination'
+import { isExpired, nowS } from '../lib/expiry'
 import {
   syncFromRelays,
   publishContactList,
@@ -175,6 +176,8 @@ interface NostrState {
   // Notifications
   notificationSettings: NotificationSettings
   mutedChats: Record<string, number | null>
+  /** Disappearing-message timer per chat (peer pubkey or room id), in seconds. */
+  disappearingTimers: Record<string, number>
 
   // Message requests: unsolicited-DM gating
   blockedPubkeys: string[]
@@ -282,6 +285,9 @@ interface NostrState {
   updateNotificationSettings: (s: Partial<NotificationSettings>) => void
   muteChatUntil: (chatId: string, until: number | null) => void
   unmuteChat: (chatId: string) => void
+  setDisappearingTimer: (chatId: string, seconds: number) => void
+  /** Remove messages whose expiration has passed, from memory and from disk. */
+  sweepExpired: () => void
 
   setDraft: (chatId: string, text: string) => void
   clearDraft: (chatId: string) => void
@@ -373,6 +379,7 @@ export function applySyncResult(
       set({
         ...(s.notificationSettings !== undefined ? { notificationSettings: s.notificationSettings } : {}),
         ...(s.mutedChats !== undefined ? { mutedChats: s.mutedChats } : {}),
+        ...(s.disappearingTimers !== undefined ? { disappearingTimers: s.disappearingTimers } : {}),
         ...(s.relays !== undefined && !result.relayList ? { relays: s.relays } : {}),
         ...(s.blockedPubkeys !== undefined ? { blockedPubkeys: s.blockedPubkeys } : {}),
         ...(s.dismissedRequests !== undefined ? { dismissedRequests: s.dismissedRequests } : {}),
@@ -472,7 +479,7 @@ export const useNostrStore = create<NostrState>()(
       const scheduleSettingsSync = () => {
         debounce('settings', () => {
           void (async () => {
-            const { notificationSettings, mutedChats, blockedPubkeys, dismissedRequests, readReceiptsEnabled, linkPreviews, typingIndicatorsEnabled } = get()
+            const { notificationSettings, mutedChats, disappearingTimers, blockedPubkeys, dismissedRequests, readReceiptsEnabled, linkPreviews, typingIndicatorsEnabled } = get()
             if (!getSigner()) return
             const now = Math.floor(Date.now() / 1000)
             const [turnMode, turnMetered, turnCustom] = await Promise.all([
@@ -491,7 +498,7 @@ export const useNostrStore = create<NostrState>()(
             }
             const wr = get().writeRelays()
             void Promise.all([
-              publishAppSettings({ notificationSettings, mutedChats, callsSettings, blockedPubkeys, dismissedRequests, readReceiptsEnabled, linkPreviews, typingIndicatorsEnabled }, wr),
+              publishAppSettings({ notificationSettings, mutedChats, disappearingTimers, callsSettings, blockedPubkeys, dismissedRequests, readReceiptsEnabled, linkPreviews, typingIndicatorsEnabled }, wr),
               publishRelayList(wr, get().relays, get().relayModes),
             ]).then(() => set({ syncedSettingsAt: now })).catch(() => {})
           })()
@@ -530,6 +537,7 @@ export const useNostrStore = create<NostrState>()(
         viewingProfilePubkey: null,
         notificationSettings: DEFAULT_NOTIFICATION_SETTINGS,
         mutedChats: {},
+        disappearingTimers: {},
         blockedPubkeys: [],
         dismissedRequests: {},
         readReceiptsEnabled: false,
@@ -633,6 +641,7 @@ export const useNostrStore = create<NostrState>()(
             reactions: {},
             deletedMessages: {},
             editedMessages: {},
+            disappearingTimers: {},
             groups: [],
             groupKeys: {},
             groupKeyHistory: {},
@@ -888,10 +897,12 @@ export const useNostrStore = create<NostrState>()(
               .then(rows => Promise.all(rows.map(unsealRecord)))
               .then(opened => {
                 const records = opened.filter((r): r is MessageRecord => r !== null)
+                const expired = records.filter(r => isExpired(r.tags))
+                if (expired.length > 0) void db.messages.bulkDelete(expired.map(r => r.id))
                 if (records.length === 0) return
                 const existing = get().messages[id] || []
                 const existingIds = new Set(existing.map(m => m.id))
-                const fresh = records.map(recordToMessage).filter(m => !existingIds.has(m.id))
+                const fresh = records.map(recordToMessage).filter(m => !existingIds.has(m.id) && !isExpired(m.tags))
                 if (fresh.length === 0) return
                 const merged = [...existing, ...fresh].sort((a, b) => a.createdAt - b.createdAt)
                 set({ messages: { ...get().messages, [id]: merged } })
@@ -1073,6 +1084,40 @@ export const useNostrStore = create<NostrState>()(
           scheduleSettingsSync()
         },
 
+        setDisappearingTimer: (chatId, seconds) => {
+          const { [chatId]: _, ...rest } = get().disappearingTimers
+          set({ disappearingTimers: seconds > 0 ? { ...rest, [chatId]: seconds } : rest })
+          scheduleSettingsSync()
+        },
+
+        sweepExpired: () => {
+          const now = nowS()
+          const messages = { ...get().messages }
+          const gone = new Set<string>()
+          const newestGone: Record<string, number> = {}
+          for (const [chatId, list] of Object.entries(messages)) {
+            const expired = list.filter(m => isExpired(m.tags, now))
+            if (expired.length === 0) continue
+            for (const m of expired) gone.add(m.id)
+            newestGone[chatId] = Math.max(...expired.map(m => m.createdAt))
+            messages[chatId] = list.filter(m => !gone.has(m.id))
+          }
+          if (gone.size === 0) return
+          const without = <T,>(rec: Record<string, T>) =>
+            Object.fromEntries(Object.entries(rec).filter(([id]) => !gone.has(id)))
+          // Clear the sidebar preview when it shows text that just disappeared.
+          const stale = (id: string, at?: number) => newestGone[id] !== undefined && (at ?? 0) <= newestGone[id]
+          set({
+            messages,
+            editedMessages: without(get().editedMessages),
+            reactions: without(get().reactions),
+            contacts: get().contacts.map(c => stale(c.pubkey, c.lastMessageAt) ? { ...c, lastMessage: undefined } : c),
+            groups: get().groups.map(g => stale(g.id, g.lastMessageAt) ? { ...g, lastMessage: undefined } : g),
+          })
+          const db = getUserDb()
+          if (db) void db.messages.bulkDelete([...gone])
+        },
+
         triggerSettingsSync: () => scheduleSettingsSync(),
 
         setDraft: (chatId, text) =>
@@ -1114,6 +1159,7 @@ export const useNostrStore = create<NostrState>()(
         profiles: state.profiles,
         notificationSettings: state.notificationSettings,
         mutedChats: state.mutedChats,
+        disappearingTimers: state.disappearingTimers,
         seenAt: state.seenAt,
         syncedSettingsAt: state.syncedSettingsAt,
         blockedPubkeys: state.blockedPubkeys,
