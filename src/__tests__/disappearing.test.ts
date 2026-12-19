@@ -3,7 +3,7 @@ import { generateSecretKey, getPublicKey } from 'nostr-tools'
 import { LocalSigner, setSigner } from '../lib/signer'
 import { buildGiftWraps } from '../lib/giftWrap'
 import { useNostrStore, type Message } from '../store/nostrStore'
-import { expirationOf, isExpired, expirationTags, fuzzWrapExpiry, WRAP_EXPIRY_FUZZ_S } from '../lib/expiry'
+import { expirationOf, isExpired, expirationTags, fuzzWrapExpiry, WRAP_EXPIRY_FUZZ_S, serializeTimerNotice, parseTimerNotice } from '../lib/expiry'
 
 vi.mock('../lib/nostr', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/nostr')>()
@@ -11,13 +11,18 @@ vi.mock('../lib/nostr', async (importOriginal) => {
 })
 vi.mock('../lib/privateSend', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/privateSend')>()
-  return { ...actual, sendPrivate: vi.fn().mockResolvedValue(undefined) }
+  return {
+    ...actual,
+    sendPrivate: vi.fn().mockResolvedValue(undefined),
+    buildPrivateSend: vi.fn().mockResolvedValue({ msgId: 'notice1', createdAt: 1000, kind: 14, publishables: [] }),
+    publishPrivateSend: vi.fn().mockResolvedValue(undefined),
+  }
 })
 
 import { buildDMEvent } from '../lib/nostr'
 import { processGiftWrap, processDMEvent, resetInboxDedup } from '../lib/inbox'
-import { sendPrivate } from '../lib/privateSend'
-import { sendDM } from '../hooks/useNostrSubscriptions'
+import { sendPrivate, buildPrivateSend, publishPrivateSend } from '../lib/privateSend'
+import { sendDM, shareDisappearingTimer } from '../hooks/useNostrSubscriptions'
 
 const skAlice = generateSecretKey()
 const skBob = generateSecretKey()
@@ -35,7 +40,7 @@ beforeEach(() => {
   useNostrStore.setState({
     publicKey: BOB,
     messages: {}, contacts: [], profiles: {}, blockedPubkeys: [], dismissedRequests: {}, seenAt: {},
-    groups: [], editedMessages: {}, reactions: {}, disappearingTimers: {},
+    groups: [], editedMessages: {}, reactions: {}, disappearingTimers: {}, disappearingTimerSetAt: {},
   })
 })
 
@@ -147,5 +152,52 @@ describe('sending in a chat with a timer', () => {
     await sendDM('hi', ALICE)
     expect(vi.mocked(sendPrivate).mock.calls[0][2]).toEqual([])
     expect(useNostrStore.getState().disappearingTimers).toEqual({})
+  })
+})
+
+describe('sharing the timer with the other side', () => {
+  it('accepts only the offered timers in a notice', () => {
+    expect(parseTimerNotice(serializeTimerNotice(86400))).toBe(86400)
+    expect(parseTimerNotice(serializeTimerNotice(0))).toBe(0)
+    expect(parseTimerNotice('{"type":"disappearing-timer","seconds":5}')).toBeNull()
+    expect(parseTimerNotice('hello')).toBeNull()
+  })
+
+  it("adopts a contact's timer and keeps the change as a row, without an unread count", async () => {
+    useNostrStore.setState({ contacts: [{ pubkey: ALICE, unread: 0 }] })
+    asAlice()
+    const { rumorId, wrapForRecipient } = await buildGiftWraps(BOB, serializeTimerNotice(86400))
+    asBob()
+    await processGiftWrap(wrapForRecipient, BOB, RELAYS, { live: true })
+    const s = useNostrStore.getState()
+    expect(s.disappearingTimers[ALICE]).toBe(86400)
+    expect(s.messages[ALICE].map(m => m.id)).toEqual([rumorId])
+    expect(s.contacts[0].unread ?? 0).toBe(0)
+  })
+
+  it("ignores a stranger's timer and doesn't open a request for it", async () => {
+    asAlice()
+    const { wrapForRecipient } = await buildGiftWraps(BOB, serializeTimerNotice(3600))
+    asBob()
+    await processGiftWrap(wrapForRecipient, BOB, RELAYS, { live: true })
+    const s = useNostrStore.getState()
+    expect(s.disappearingTimers[ALICE]).toBeUndefined()
+    expect(s.contacts).toEqual([])
+  })
+
+  it('never lets an older change undo a newer one', () => {
+    const { setDisappearingTimer } = useNostrStore.getState()
+    setDisappearingTimer(ALICE, 3600, 200)
+    setDisappearingTimer(ALICE, 0, 100)
+    expect(useNostrStore.getState().disappearingTimers[ALICE]).toBe(3600)
+  })
+
+  it('sets the timer, sends the notice and shows it in the thread', async () => {
+    await shareDisappearingTimer(ALICE, 604800)
+    expect(vi.mocked(buildPrivateSend)).toHaveBeenCalledWith(ALICE, serializeTimerNotice(604800))
+    expect(vi.mocked(publishPrivateSend)).toHaveBeenCalled()
+    const s = useNostrStore.getState()
+    expect(s.disappearingTimers[ALICE]).toBe(604800)
+    expect(s.messages[ALICE].map(m => m.id)).toEqual(['notice1'])
   })
 })

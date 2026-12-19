@@ -12,8 +12,9 @@ import {
   LEGACY_GROUP_MESSAGE_KIND,
   type NostrProfile,
 } from '../lib/nostr'
-import { sendPrivate } from '../lib/privateSend'
-import { expirationTags } from '../lib/expiry'
+import { sendPrivate, buildPrivateSend, publishPrivateSend } from '../lib/privateSend'
+import { expirationTags, serializeTimerNotice } from '../lib/expiry'
+import { isRoomId, buildRoomSend } from '../lib/nip17Room'
 import { encryptWithGroupKey } from '../lib/groupCrypto'
 import { serializeReaction } from '../lib/reactions'
 import { serializeCallStart } from '../lib/groupCall'
@@ -282,6 +283,30 @@ export async function sendChannelMessage(
 export async function sendDM(content: string, recipientPubkey: string) {
   const timer = useNostrStore.getState().disappearingTimers[recipientPubkey]
   return sendPrivate(content, recipientPubkey, expirationTags(timer))
+}
+
+// Change a 1:1 chat's or room's timer and tell the other side, whose app then
+// uses the same timer. The notice shows in the thread as a system row.
+export async function shareDisappearingTimer(chatId: string, seconds: number) {
+  const state = useNostrStore.getState()
+  if (!state.publicKey) return
+  state.setDisappearingTimer(chatId, seconds)
+  const content = serializeTimerNotice(seconds)
+  const room = isRoomId(chatId) ? state.groups.find(g => g.id === chatId) : undefined
+  if (isRoomId(chatId) && !room) return
+  const ps = room ? await buildRoomSend(room.memberPubkeys, content) : await buildPrivateSend(chatId, content)
+  state.addMessage(chatId, {
+    id: ps.msgId,
+    pubkey: state.publicKey,
+    content,
+    createdAt: ps.createdAt,
+    tags: room ? [] : [['p', chatId]],
+    kind: ps.kind,
+    recipientPubkey: room ? undefined : chatId,
+    decrypted: true,
+    status: 'sent',
+  })
+  await publishPrivateSend(ps)
 }
 
 // ─── Reactions ───────────────────────────────────────────────────────────────

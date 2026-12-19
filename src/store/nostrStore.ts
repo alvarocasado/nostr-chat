@@ -183,6 +183,8 @@ interface NostrState {
   mutedChats: Record<string, number | null>
   /** Disappearing-message timer per chat (peer pubkey or room id), in seconds. */
   disappearingTimers: Record<string, number>
+  /** When each chat's timer last changed (unix s), so an older notice never undoes a newer change. */
+  disappearingTimerSetAt: Record<string, number>
 
   // Message requests: unsolicited-DM gating
   blockedPubkeys: string[]
@@ -294,7 +296,8 @@ interface NostrState {
   updateNotificationSettings: (s: Partial<NotificationSettings>) => void
   muteChatUntil: (chatId: string, until: number | null) => void
   unmuteChat: (chatId: string) => void
-  setDisappearingTimer: (chatId: string, seconds: number) => void
+  /** `at` defaults to now; a change older than the last one is ignored. */
+  setDisappearingTimer: (chatId: string, seconds: number, at?: number) => void
   /** Remove messages whose expiration has passed, from memory and from disk. */
   sweepExpired: () => void
 
@@ -547,6 +550,7 @@ export const useNostrStore = create<NostrState>()(
         notificationSettings: DEFAULT_NOTIFICATION_SETTINGS,
         mutedChats: {},
         disappearingTimers: {},
+        disappearingTimerSetAt: {},
         blockedPubkeys: [],
         dismissedRequests: {},
         readReceiptsEnabled: false,
@@ -652,6 +656,7 @@ export const useNostrStore = create<NostrState>()(
             deletedMessages: {},
             editedMessages: {},
             disappearingTimers: {},
+            disappearingTimerSetAt: {},
             groups: [],
             groupKeys: {},
             groupKeyHistory: {},
@@ -1099,9 +1104,13 @@ export const useNostrStore = create<NostrState>()(
           scheduleSettingsSync()
         },
 
-        setDisappearingTimer: (chatId, seconds) => {
+        setDisappearingTimer: (chatId, seconds, at = nowS()) => {
+          if (at < (get().disappearingTimerSetAt?.[chatId] ?? 0)) return
           const { [chatId]: _, ...rest } = get().disappearingTimers
-          set({ disappearingTimers: seconds > 0 ? { ...rest, [chatId]: seconds } : rest })
+          set({
+            disappearingTimers: seconds > 0 ? { ...rest, [chatId]: seconds } : rest,
+            disappearingTimerSetAt: { ...get().disappearingTimerSetAt, [chatId]: at },
+          })
           scheduleSettingsSync()
         },
 
@@ -1175,6 +1184,7 @@ export const useNostrStore = create<NostrState>()(
         notificationSettings: state.notificationSettings,
         mutedChats: state.mutedChats,
         disappearingTimers: state.disappearingTimers,
+        disappearingTimerSetAt: state.disappearingTimerSetAt,
         seenAt: state.seenAt,
         syncedSettingsAt: state.syncedSettingsAt,
         blockedPubkeys: state.blockedPubkeys,

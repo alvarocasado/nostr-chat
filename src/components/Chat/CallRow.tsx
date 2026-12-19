@@ -1,9 +1,10 @@
 import { format } from 'date-fns'
-import { Phone, PhoneMissed, Video } from 'lucide-react'
+import { Phone, PhoneMissed, Video, Timer } from 'lucide-react'
 import type { Message } from '../../store/nostrStore'
 import { useNostrStore } from '../../store/nostrStore'
 import { useCallContext } from '../../contexts/CallContext'
 import { callLogLabel, type CallLogPayload } from '../../lib/callLog'
+import { timerNoticeLabel } from '../../lib/expiry'
 
 interface CallRowProps {
   message: Message
@@ -49,6 +50,20 @@ export function CallRow({ message, isOwn, callLog, senderName }: CallRowProps) {
         <span className={missed ? 'text-red-400' : 'text-gray-400'}>{callLogLabel(callLog, isOwn)}</span>
         <span className="text-gray-600">· {time}</span>
       </button>
+    </div>
+  )
+}
+
+/** Centered system row for a disappearing-timer change. */
+export function TimerNoticeRow({ message, isOwn, seconds, senderName }: { message: Message; isOwn: boolean; seconds: number; senderName: string }) {
+  const time = format(new Date(message.createdAt * 1000), 'HH:mm')
+  return (
+    <div className="flex justify-center py-1" data-message-id={message.id}>
+      <span className="inline-flex items-center gap-1.5 text-xs text-gray-500 bg-gray-800/60 rounded-full px-3 py-1">
+        <Timer size={12} className="text-gray-400" />
+        {timerNoticeLabel(seconds, isOwn ? 'You' : senderName)}
+        <span className="text-gray-600">· {time}</span>
+      </span>
     </div>
   )
 }
