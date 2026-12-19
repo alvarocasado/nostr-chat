@@ -19,8 +19,9 @@ vi.mock('../lib/privateSend', async (importOriginal) => {
   }
 })
 
-import { buildDMEvent } from '../lib/nostr'
-import { processGiftWrap, processDMEvent, resetInboxDedup } from '../lib/inbox'
+import { buildDMEvent, buildGroupMessageEvent } from '../lib/nostr'
+import { processGiftWrap, processDMEvent, processGroupEvent, resetInboxDedup } from '../lib/inbox'
+import { encryptWithGroupKey, generateGroupKey } from '../lib/groupCrypto'
 import { sendPrivate, buildPrivateSend, publishPrivateSend } from '../lib/privateSend'
 import { sendDM, shareDisappearingTimer } from '../hooks/useNostrSubscriptions'
 
@@ -199,5 +200,42 @@ describe('sharing the timer with the other side', () => {
     const s = useNostrStore.getState()
     expect(s.disappearingTimers[ALICE]).toBe(604800)
     expect(s.messages[ALICE].map(m => m.id)).toEqual(['notice1'])
+  })
+})
+
+describe('key-based groups', () => {
+  const GROUP = 'group-1'
+  const KEY = generateGroupKey()
+  const groupEvent = async (content: string, tags: string[][] = []) =>
+    buildGroupMessageEvent(await encryptWithGroupKey(content, KEY), GROUP, 'wss://r', undefined, tags)
+
+  beforeEach(() => {
+    useNostrStore.setState({
+      groups: [{ id: GROUP, name: 'G', creatorPubkey: ALICE, memberPubkeys: [ALICE, BOB], relayUrl: 'wss://r' }],
+      groupKeys: { [GROUP]: KEY },
+    })
+  })
+
+  it('drops a group message whose time has passed and keeps one that has not', async () => {
+    asAlice()
+    const old = await groupEvent('old secret', [['expiration', String(now() - 1)]])
+    const fresh = await groupEvent('see you soon', [['expiration', String(now() + 3600)]])
+    asBob()
+    await processGroupEvent(old, GROUP, [KEY], RELAYS, { live: false })
+    await processGroupEvent(fresh, GROUP, [KEY], RELAYS, { live: false })
+    expect(useNostrStore.getState().messages[GROUP].map(m => m.id)).toEqual([fresh.id])
+  })
+
+  it("adopts a member's timer and ignores one from someone outside the group", async () => {
+    asAlice()
+    const fromMember = await groupEvent(serializeTimerNotice(86400))
+    setSigner(new LocalSigner(generateSecretKey()))
+    const fromOutsider = await groupEvent(serializeTimerNotice(3600))
+    asBob()
+    await processGroupEvent(fromOutsider, GROUP, [KEY], RELAYS, { live: true })
+    expect(useNostrStore.getState().disappearingTimers[GROUP]).toBeUndefined()
+    await processGroupEvent(fromMember, GROUP, [KEY], RELAYS, { live: true })
+    expect(useNostrStore.getState().disappearingTimers[GROUP]).toBe(86400)
+    expect(useNostrStore.getState().messages[GROUP].map(m => m.id)).toEqual([fromMember.id])
   })
 })

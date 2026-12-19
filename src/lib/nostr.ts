@@ -188,12 +188,14 @@ export async function buildGroupMessageEvent(
   groupId: string,
   relayUrl: string,
   replyEventId?: string,
+  extraTags: string[][] = [], // an expiration tag in a group with a disappearing timer
 ): Promise<Event> {
   // Group ids are UUIDs, not event ids: strict relays reject them in e tags,
   // so groups are addressed NIP-29-style via h. Replies still e-tag the
   // real target event id.
   const tags: string[][] = [['h', groupId, relayUrl]]
   if (replyEventId) tags.push(['e', replyEventId, '', 'reply'])
+  tags.push(...extraTags)
   return requireSigner().signEvent({ kind: GROUP_MESSAGE_KIND, created_at: Math.floor(Date.now() / 1000), tags, content: encryptedContent })
 }
 

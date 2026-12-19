@@ -416,7 +416,7 @@ function routeTimerNotice(chatId: string, m: { id: string; senderPubkey: string;
   const state = useNostrStore.getState()
   const allowed = m.senderPubkey === myPubkey || (recipientPubkey
     ? state.contacts.some(c => c.pubkey === chatId && !c.pending)
-    : state.groups.some(g => g.id === chatId))
+    : state.groups.some(g => g.id === chatId && g.memberPubkeys.includes(m.senderPubkey)))
   if (!allowed) return true
   state.setDisappearingTimer(chatId, seconds, m.createdAt)
   state.addMessage(chatId, {
@@ -601,6 +601,7 @@ export async function processGroupEvent(
   relays: string[],
   opts: ProcessOpts,
 ): Promise<void> {
+  if (isExpired(event.tags)) return // disappearing message whose time has passed
   let plaintext: string
   let retiredKey = false
   try {
@@ -628,6 +629,7 @@ export async function processGroupEvent(
   if (routeReaction(plaintext, event)) return
   if (routeMessageOp(plaintext, event)) return
   if (routeMembers(plaintext, groupId, event)) return
+  if (routeTimerNotice(groupId, { id: event.id, senderPubkey: event.pubkey, content: plaintext, createdAt: event.created_at, tags: event.tags, kind: event.kind }, useNostrStore.getState().publicKey ?? '')) return
   if (await routeCallStart(plaintext, groupId, event, opts.live)) return
 
   const sideEffects = claimSideEffects(event.id) && !(await alreadyStored(event.id))

@@ -292,6 +292,16 @@ export async function shareDisappearingTimer(chatId: string, seconds: number) {
   if (!state.publicKey) return
   state.setDisappearingTimer(chatId, seconds)
   const content = serializeTimerNotice(seconds)
+  // Key-based group: the notice goes out like any group message (no expiry, so it stays as a record).
+  const keyGroup = state.groups.find(g => g.id === chatId && !isRoomId(g.id))
+  if (keyGroup) {
+    const key = state.groupKeys[chatId]
+    if (!key) return
+    const relays = state.writeRelays()
+    const event = await sendGroupControl(content, chatId, key, relays, [])
+    state.addMessage(chatId, { id: event.id, pubkey: state.publicKey, content, createdAt: event.created_at, tags: event.tags, kind: event.kind, status: 'sent' })
+    return
+  }
   const room = isRoomId(chatId) ? state.groups.find(g => g.id === chatId) : undefined
   if (isRoomId(chatId) && !room) return
   const ps = room ? await buildRoomSend(room.memberPubkeys, content) : await buildPrivateSend(chatId, content)
@@ -326,9 +336,13 @@ export async function sendDMReaction(target: string, emoji: string, op: 'add' | 
 
 // Send an already-serialized control message (reaction/edit/delete) to a group,
 // encrypted with the group key so it rides the same transport as messages.
-export async function sendGroupControl(content: string, groupId: string, groupKey: string, relays: string[]) {
+// In a group with a disappearing timer they expire too.
+export async function sendGroupControl(
+  content: string, groupId: string, groupKey: string, relays: string[],
+  extraTags: string[][] = expirationTags(useNostrStore.getState().disappearingTimers[groupId]),
+) {
   const encrypted = await encryptWithGroupKey(content, groupKey)
-  const event = await buildGroupMessageEvent(encrypted, groupId, relays[0])
+  const event = await buildGroupMessageEvent(encrypted, groupId, relays[0], undefined, extraTags)
   await publishEvent(relays, event)
   return event
 }
