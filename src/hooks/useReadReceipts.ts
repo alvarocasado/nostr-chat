@@ -9,6 +9,7 @@ import {
 import { useNostrStore } from '../store/nostrStore'
 import { useReadRelays } from './useRelays'
 import { getSigner } from '../lib/signer'
+import { EPHEMERAL_WRAP_KIND, openSignal } from '../lib/giftWrap'
 
 const THROTTLE_MS = 10_000  // at most one receipt per 10 s per peer
 
@@ -45,10 +46,13 @@ export function useReadReceipts(peerPubkey: string, active = true) {
     if (!publicKey || !enabled) return
     const sub = subscribeEvents(
       readR,
-      { kinds: [READ_RECEIPT_KIND], authors: [peerPubkey], '#p': [publicKey] },
-      (event) => {
-        if (event.pubkey !== peerPubkey) return  // don't trust the relay to honor the authors filter
-        void parseReadReceiptEvent(event).then(readUntil => {
+      // Wrapped receipts come from throwaway keys, so no authors filter:
+      // the sender is checked after opening.
+      { kinds: [READ_RECEIPT_KIND, EPHEMERAL_WRAP_KIND], '#p': [publicKey] },
+      (raw) => {
+        void openSignal(raw).then(async event => {
+          if (!event || event.pubkey !== peerPubkey) return
+          const readUntil = await parseReadReceiptEvent(event)
           if (readUntil !== null) setPeerReadUntil(peerPubkey, readUntil)
         })
       },

@@ -1,4 +1,5 @@
 import type { Event } from 'nostr-tools'
+import { signOrWrapSignal } from './giftWrap'
 import { getSetting } from './userDb'
 import { requireSigner } from './signer'
 
@@ -69,12 +70,7 @@ export async function buildCallSignalEvent(
   const encrypted = useNip44 && signer.caps.nip44
     ? await signer.nip44Encrypt(recipientPubkey, plain)
     : await signer.nip04Encrypt(recipientPubkey, plain)
-  return signer.signEvent({
-    kind: CALL_SIGNAL_KIND,
-    created_at: Math.floor(Date.now() / 1000),
-    tags: [['p', recipientPubkey]],
-    content: encrypted,
-  })
+  return signOrWrapSignal(recipientPubkey, { kind: CALL_SIGNAL_KIND, tags: [['p', recipientPubkey]], content: encrypted })
 }
 
 const VALID_SIGNAL_TYPES: CallSignalType[] = ['call-offer', 'call-answer', 'ice-candidate', 'call-end']

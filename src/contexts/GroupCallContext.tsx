@@ -12,6 +12,7 @@ import {
   fetchCallIceServers, CALL_SIGNAL_KIND, isStaleCallSignal,
   type CallSignal, type MediaType,
 } from '../lib/webrtc'
+import { EPHEMERAL_WRAP_KIND, openSignal } from '../lib/giftWrap'
 import {
   GROUP_CALL_PRESENCE_KIND, PRESENCE_INTERVAL_MS,
   buildPresenceEvent, parsePresenceEvent, deriveRoster, deriveJoinState, myOfferWins, activeCallPeers,
@@ -308,11 +309,13 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
     if (groupCallState !== 'in-call' || !publicKey || !getSigner()) return
     const sub = subscribeEvents(
       readR,
-      { kinds: [CALL_SIGNAL_KIND], '#p': [publicKey] } as Parameters<typeof subscribeEvents>[1],
-      (event) => {
-        if (isStaleCallSignal(event.created_at)) return
-        void decryptCallSignal(event.pubkey, event.content).then(signal => {
-          if (signal) void handleGroupSignal(event.pubkey, signal).catch(() => {})
+      { kinds: [CALL_SIGNAL_KIND, EPHEMERAL_WRAP_KIND], '#p': [publicKey] } as Parameters<typeof subscribeEvents>[1],
+      (raw) => {
+        void openSignal(raw).then(event => {
+          if (!event || event.kind !== CALL_SIGNAL_KIND || isStaleCallSignal(event.created_at)) return
+          return decryptCallSignal(event.pubkey, event.content).then(signal => {
+            if (signal) void handleGroupSignal(event.pubkey, signal).catch(() => {})
+          })
         })
       },
     )

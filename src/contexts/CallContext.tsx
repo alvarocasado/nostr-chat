@@ -16,6 +16,7 @@ import {
   isGroupSignal, shouldReplyBusy, isStaleCallSignal,
   type CallSignal, type MediaType,
 } from '../lib/webrtc'
+import { EPHEMERAL_WRAP_KIND, openSignal } from '../lib/giftWrap'
 
 export type CallState = 'idle' | 'calling' | 'incoming' | 'connected'
 
@@ -505,9 +506,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (!publicKey || !getSigner()) return
     const sub = subscribeEvents(
       readR,
-      { kinds: [CALL_SIGNAL_KIND], '#p': [publicKey] } as Parameters<typeof subscribeEvents>[1],
-      async (event) => {
-        if (isStaleCallSignal(event.created_at)) return
+      { kinds: [CALL_SIGNAL_KIND, EPHEMERAL_WRAP_KIND], '#p': [publicKey] } as Parameters<typeof subscribeEvents>[1],
+      async (raw) => {
+        const event = await openSignal(raw)
+        if (!event || event.kind !== CALL_SIGNAL_KIND || isStaleCallSignal(event.created_at)) return
         const signal = await decryptCallSignal(event.pubkey, event.content)
         if (signal) await handleSignal(event.pubkey, signal)
       },

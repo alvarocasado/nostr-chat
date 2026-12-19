@@ -1,4 +1,15 @@
 import { it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+// Signals stay plain here; wrapping is covered in signalWrap.test.ts.
+vi.mock('../lib/giftWrap', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/giftWrap')>()
+  const { requireSigner } = await import('../lib/signer')
+  return {
+    ...actual,
+    signOrWrapSignal: (_to: string, t: { kind: number; tags: string[][]; content: string }) =>
+      requireSigner().signEvent({ ...t, created_at: Math.floor(Date.now() / 1000) }),
+  }
+})
 import { render, screen, act, waitFor } from '@testing-library/react'
 import type { Event } from 'nostr-tools'
 
@@ -128,8 +139,8 @@ function signalEvents(): Event[] {
 }
 
 async function deliverSignal(e: Event) {
-  await waitFor(() => expect(subCallbacks.has(String(SIGNAL_KIND))).toBe(true))
-  await act(async () => { subCallbacks.get(String(SIGNAL_KIND))!(e) })
+  await waitFor(() => expect(subCallbacks.has(`${SIGNAL_KIND},21059`)).toBe(true))
+  await act(async () => { subCallbacks.get(`${SIGNAL_KIND},21059`)!(e) })
 }
 
 it('joining sends one group call-offer per roster member', async () => {

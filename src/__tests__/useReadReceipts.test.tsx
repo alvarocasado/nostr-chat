@@ -1,4 +1,15 @@
 import { it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+// Signals stay plain here; wrapping is covered in signalWrap.test.ts.
+vi.mock('../lib/giftWrap', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/giftWrap')>()
+  const { requireSigner } = await import('../lib/signer')
+  return {
+    ...actual,
+    signOrWrapSignal: (_to: string, t: { kind: number; tags: string[][]; content: string }) =>
+      requireSigner().signEvent({ ...t, created_at: Math.floor(Date.now() / 1000) }),
+  }
+})
 import { renderHook, waitFor } from '@testing-library/react'
 import type { Event } from 'nostr-tools'
 
@@ -56,7 +67,7 @@ it('subscribes to the peer receipt filter when enabled', () => {
   const me = getSigner()!.pubkey
   expect(subscribeEvents).toHaveBeenCalledWith(
     expect.anything(),
-    { kinds: [READ_RECEIPT_KIND], authors: [PEER], '#p': [me] },
+    { kinds: [READ_RECEIPT_KIND, 21059], '#p': [me] },
     expect.any(Function),
   )
 })
