@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { Zap, Key, Eye, EyeOff, Copy, Check, Shield, Link2 } from 'lucide-react'
 import { useNostrStore } from '../../store/nostrStore'
 import { hasNip07 } from '../../lib/nip07'
+import { generateKeys, encodeNsec, encodePubkey } from '../../lib/nostr'
 
 export function LoginScreen() {
-  const { generateAndLogin, loginFromNsec, loginFromHex, loginWithExtension, loginWithBunker } = useNostrStore()
+  const { loginFromNsec, loginFromHex, loginWithExtension, loginWithBunker } = useNostrStore()
   const [mode, setMode] = useState<'welcome' | 'import' | 'newKey' | 'bunker'>('welcome')
   const [bunkerBusy, setBunkerBusy] = useState(false)
   const [authUrl, setAuthUrl] = useState<string | null>(null)
@@ -14,9 +15,12 @@ export function LoginScreen() {
   const [showKey, setShowKey] = useState(false)
   const [copied, setCopied] = useState(false)
 
-  const handleGenerate = async () => {
-    const keys = await generateAndLogin()
-    setNewKeys(keys)
+  // Show the new key before logging in: logging in swaps this screen for the
+  // app at once, and logging out later erases the key from the device, so
+  // this screen is the one chance to save it.
+  const handleGenerate = () => {
+    const { sk, pk } = generateKeys()
+    setNewKeys({ nsec: encodeNsec(sk), npub: encodePubkey(pk) })
     setMode('newKey')
   }
 
@@ -125,7 +129,7 @@ export function LoginScreen() {
             </div>
 
             <button
-              onClick={() => {/* already logged in via generateAndLogin */}}
+              onClick={() => { if (newKeys) void loginFromNsec(newKeys.nsec) }}
               className="w-full bg-purple-600 hover:bg-purple-500 text-white font-semibold py-3 rounded-xl transition-colors"
             >
               I've saved my key — Enter Chat
