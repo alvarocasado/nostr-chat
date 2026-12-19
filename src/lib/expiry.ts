@@ -27,3 +27,30 @@ export function isExpired(tags: string[][], now = nowS()): boolean {
 export function expirationTags(seconds: number | undefined, now = nowS()): string[][] {
   return seconds && seconds > 0 ? [['expiration', String(now + seconds)]] : []
 }
+
+/** A chat's timer change, sent privately to the other person (or room) so
+ *  both sides use the same timer. Rendered as a system row, never a bubble. */
+export const TIMER_NOTICE_TYPE = 'disappearing-timer'
+
+export function serializeTimerNotice(seconds: number): string {
+  return JSON.stringify({ type: TIMER_NOTICE_TYPE, seconds })
+}
+
+/** The timer in a notice, or null. Only the offered timers are accepted. */
+export function parseTimerNotice(content: string): number | null {
+  if (!content.startsWith('{')) return null
+  try {
+    const obj = JSON.parse(content) as { type?: unknown; seconds?: unknown }
+    if (obj?.type !== TIMER_NOTICE_TYPE) return null
+    return DISAPPEARING_OPTIONS.some(o => o.seconds === obj.seconds) ? obj.seconds as number : null
+  } catch {
+    return null
+  }
+}
+
+export function timerNoticeLabel(seconds: number, who: string): string {
+  const label = DISAPPEARING_OPTIONS.find(o => o.seconds === seconds)?.label
+  return seconds > 0 && label
+    ? `${who} set messages to disappear after ${label}`
+    : `${who} turned off disappearing messages`
+}

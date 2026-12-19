@@ -4,6 +4,7 @@ import { useNostrStore, type ChatType } from '../../store/nostrStore'
 import { Avatar } from './Avatar'
 import { getDisplayName } from '../../lib/fileUtils'
 import { parseCallLogPayload } from '../../lib/callLog'
+import { parseTimerNotice } from '../../lib/expiry'
 import { useRelayHealth, aggregateRelayHealth } from '../../hooks/useRelayHealth'
 import { SearchResultItem, ChannelItem, ContactItem, GroupItem, type SearchResult } from './SidebarItems'
 
@@ -136,7 +137,7 @@ export function Sidebar() {
         : getDisplayName(contact?.profile || profiles[chatId], chatId, 10)
 
       for (const msg of msgs) {
-        if (parseCallLogPayload(msg.content)) continue
+        if (parseCallLogPayload(msg.content) || parseTimerNotice(msg.content) !== null) continue
         if (!msg.content.toLowerCase().includes(q)) continue
         const sp = msg.pubkey === publicKey
           ? (profile || profiles[publicKey || ''])

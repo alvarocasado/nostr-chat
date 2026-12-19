@@ -6,6 +6,7 @@ import { getDisplayName, getPreviewText } from '../../lib/fileUtils'
 import { formatDistanceToNowStrict } from 'date-fns'
 import { DISAPPEARING_OPTIONS } from '../../lib/expiry'
 import { isRoomId } from '../../lib/nip17Room'
+import { shareDisappearingTimer } from '../../hooks/useNostrSubscriptions'
 
 function formatTime(ts?: number) {
   if (!ts) return ''
@@ -154,7 +155,6 @@ function MuteButton({ chatId }: { chatId: string }) {
 /** Disappearing-message timer for a 1:1 chat or private room. */
 function DisappearingButton({ chatId }: { chatId: string }) {
   const seconds = useNostrStore(s => s.disappearingTimers[chatId] ?? 0)
-  const setTimer = useNostrStore(s => s.setDisappearingTimer)
   const { open, setOpen, ref } = useRowMenu()
   const current = DISAPPEARING_OPTIONS.find(o => o.seconds === seconds)
 
@@ -176,14 +176,17 @@ function DisappearingButton({ chatId }: { chatId: string }) {
       {open && (
         <div role="menu" className="absolute right-0 top-8 z-50 bg-gray-800 border border-gray-700 rounded-xl shadow-xl py-1 w-56">
           <p className="px-3 py-2 text-xs text-gray-400">
-            New messages you send here disappear after this time. Apps without this feature may keep them.
+            New messages here disappear after this time, for both of you. Apps without this feature may keep them.
           </p>
           {DISAPPEARING_OPTIONS.map(opt => (
             <button
               key={opt.label}
               role="menuitemradio"
               aria-checked={opt.seconds === seconds}
-              onClick={() => { setTimer(chatId, opt.seconds); setOpen(false) }}
+              onClick={() => {
+                if (opt.seconds !== seconds) void shareDisappearingTimer(chatId, opt.seconds).catch(() => {})
+                setOpen(false)
+              }}
               className={`w-full text-left px-3 py-2 text-sm hover:bg-white/5 transition-colors ${
                 opt.seconds === seconds ? 'text-purple-300' : 'text-gray-300'
               }`}

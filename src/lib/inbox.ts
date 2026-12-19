@@ -21,7 +21,7 @@ import { parseCallStartPayload } from './groupCall'
 import { parseCallLogPayload, callLogLabel } from './callLog'
 import { isMentioned } from './mentions'
 import { getUserDb } from './userDb'
-import { isExpired } from './expiry'
+import { isExpired, parseTimerNotice } from './expiry'
 import { rumorParticipants, rumorSubject, roomIdFor, MAX_INCOMING_ROOM_SIZE } from './nip17Room'
 
 // Plaintext content limit (channels + decrypted DMs): covers inline attachments
@@ -405,6 +405,27 @@ export async function processChannelEvent(
   ensureProfile(event.pubkey, relays)
 }
 
+/**
+ * A peer's (or our other device's) disappearing-timer change: adopt it so both
+ * sides use one timer, and keep it as a system row. Not a chat message, so no
+ * unread count or notification. Strangers can't set your timers.
+ */
+function routeTimerNotice(chatId: string, m: { id: string; senderPubkey: string; content: string; createdAt: number; tags: string[][]; kind: number }, myPubkey: string, recipientPubkey?: string): boolean {
+  const seconds = parseTimerNotice(m.content)
+  if (seconds === null) return false
+  const state = useNostrStore.getState()
+  const allowed = m.senderPubkey === myPubkey || (recipientPubkey
+    ? state.contacts.some(c => c.pubkey === chatId && !c.pending)
+    : state.groups.some(g => g.id === chatId))
+  if (!allowed) return true
+  state.setDisappearingTimer(chatId, seconds, m.createdAt)
+  state.addMessage(chatId, {
+    id: m.id, pubkey: m.senderPubkey, content: m.content, createdAt: m.createdAt,
+    tags: m.tags, kind: m.kind, recipientPubkey, decrypted: true,
+  })
+  return true
+}
+
 interface PrivatePayload {
   id: string           // event id (legacy) or rumor id (wrapped)
   senderPubkey: string
@@ -462,6 +483,7 @@ async function routePrivatePayload(p: PrivatePayload, myPubkey: string, relays: 
   // Route reaction / edit / delete control messages; not shown as messages
   if (routeReaction(p.plaintext, srcEvent)) return
   if (routeMessageOp(p.plaintext, srcEvent)) return
+  if (routeTimerNotice(p.peer, { id: p.id, senderPubkey: p.senderPubkey, content: p.plaintext, createdAt: p.createdAt, tags: p.tags, kind: p.kind }, myPubkey, p.peer)) return
 
   // 1:1 call history record: stored as a message (rendered as a call row),
   // but with its own preview text and quieter badge/notification rules.
@@ -670,6 +692,8 @@ async function routeRoomMessage(
       nip17: true,
     })
   }
+
+  if (routeTimerNotice(roomId, { id: un.rumorId, senderPubkey: un.senderPubkey, content: un.content, createdAt: un.createdAt, tags: un.tags, kind: RUMOR_KIND }, myPubkey)) return
 
   // Newest subject names the room (any member may change it).
   const subject = rumorSubject(un.tags)

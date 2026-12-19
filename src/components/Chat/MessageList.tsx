@@ -3,7 +3,8 @@ import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
 import { Wifi, ChevronDown } from 'lucide-react'
 import { useNostrStore, type Message } from '../../store/nostrStore'
 import { MessageItem } from './MessageItem'
-import { CallRow } from './CallRow'
+import { CallRow, TimerNoticeRow } from './CallRow'
+import { parseTimerNotice } from '../../lib/expiry'
 import { decorateRow, unreadAnchorId } from '../../lib/messageRows'
 import { parseCallLogPayload } from '../../lib/callLog'
 import { parseCallStartPayload } from '../../lib/groupCall'
@@ -166,12 +167,20 @@ export function MessageList({ chatId, chatType, messages, myPubkey, profiles, on
           // by chat type so identical JSON pasted elsewhere stays plain text.
           const callLog = chatType === 'dm' ? parseCallLogPayload(msg.content) : null
           const callStart = chatType === 'group' ? parseCallStartPayload(msg.content) : null
+          const timerNotice = chatType === 'dm' || chatType === 'group' ? parseTimerNotice(msg.content) : null
           return (
             <div className="px-3">
               {showDateSeparator && <DateSeparator date={new Date(msg.createdAt * 1000)} />}
               {showDivider && <NewMessagesDivider />}
               <div className="py-0.5">
-                {callLog || callStart ? (
+                {timerNotice !== null ? (
+                  <TimerNoticeRow
+                    message={msg}
+                    isOwn={msg.pubkey === myPubkey}
+                    seconds={timerNotice}
+                    senderName={getDisplayName(profiles[msg.pubkey], msg.pubkey)}
+                  />
+                ) : callLog || callStart ? (
                   <CallRow
                     message={msg}
                     isOwn={msg.pubkey === myPubkey}
