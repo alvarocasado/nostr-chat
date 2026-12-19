@@ -3,6 +3,7 @@ import { subscribeEvents, publishEvent, buildTypingEvent, TYPING_INDICATOR_KIND 
 import { useNostrStore } from '../store/nostrStore'
 import { useReadRelays } from './useRelays'
 import { getSigner } from '../lib/signer'
+import { EPHEMERAL_WRAP_KIND, openSignal } from '../lib/giftWrap'
 
 const THROTTLE_MS   = 3_000  // send at most one typing event per 3 s
 const EXPIRY_MS     = 5_000  // remove typist label after 5 s of silence
@@ -33,12 +34,15 @@ export function useTypingIndicator(
 
     const filter =
       chatType === 'dm' && theirPubkey
-        ? { kinds: [TYPING_INDICATOR_KIND], authors: [theirPubkey], '#p': [publicKey] }
+        ? { kinds: [TYPING_INDICATOR_KIND, EPHEMERAL_WRAP_KIND], '#p': [publicKey] } // sender checked after opening
         : { kinds: [TYPING_INDICATOR_KIND], '#e': [chatId] }
 
     const timersMap = timers.current
-    const sub = subscribeEvents(readR, filter as Parameters<typeof subscribeEvents>[1], (event) => {
+    const sub = subscribeEvents(readR, filter as Parameters<typeof subscribeEvents>[1], async (raw) => {
+      const event = await openSignal(raw)
+      if (!event || event.kind !== TYPING_INDICATOR_KIND) return
       if (event.pubkey === publicKey) return  // ignore own echoes
+      if (chatType === 'dm' && event.pubkey !== theirPubkey) return
 
       const pk = event.pubkey
       const existing = timersMap.get(pk)

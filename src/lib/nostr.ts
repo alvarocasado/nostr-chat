@@ -11,6 +11,7 @@ import {
 import { encryptWithGroupKey } from './groupCrypto'
 import { mentionTags } from './mentions'
 import { requireSigner, getSigner, encryptPreferNip44 } from './signer'
+import { signOrWrapSignal } from './giftWrap'
 
 // Group messages: regular-range kind so relays store full history.
 // The previous kind (10042) sits in NIP-01's replaceable range (10000-19999),
@@ -92,7 +93,9 @@ export async function buildChannelCreateEvent(name: string, about: string): Prom
 
 // Build ephemeral typing indicator (not stored by relays)
 export async function buildTypingEvent(chatType: 'dm' | 'channel', chatId: string): Promise<Event> {
-  const tags = chatType === 'dm' ? [['p', chatId]] : [['e', chatId]]
+  // A DM's typing signal is wrapped like call signals; a public channel's isn't.
+  if (chatType === 'dm') return signOrWrapSignal(chatId, { kind: TYPING_INDICATOR_KIND, tags: [['p', chatId]], content: 'typing' })
+  const tags = [['e', chatId]]
   return requireSigner().signEvent({
     kind: TYPING_INDICATOR_KIND,
     created_at: Math.floor(Date.now() / 1000),
@@ -138,10 +141,10 @@ export async function fetchEvent(relays: string[], filter: Filter): Promise<Even
 // the user they are addressed to, after a sign-in. Answer that only when
 // reading wraps, never on publish: signing in to the recipient's relay while
 // sending would tell it who the sender is, which the gift wrap hides.
-const GIFT_WRAP_READ_KIND = 1059
+const GIFT_WRAP_READ_KINDS = [1059, 21059] // stored and ephemeral gift wraps
 
 function authFor(filter: Filter): ((t: EventTemplate) => Promise<VerifiedEvent>) | undefined {
-  if (!filter.kinds?.includes(GIFT_WRAP_READ_KIND)) return undefined
+  if (!filter.kinds?.some(k => GIFT_WRAP_READ_KINDS.includes(k))) return undefined
   const signer = getSigner()
   if (!signer) return undefined
   return t => signer.signEvent(t) as Promise<VerifiedEvent>

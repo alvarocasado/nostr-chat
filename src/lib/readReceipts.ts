@@ -1,5 +1,6 @@
 import type { Event } from 'nostr-tools'
 import { getSigner, requireSigner, encryptPreferNip44, decryptEither } from './signer'
+import { signOrWrapSignal } from './giftWrap'
 
 // Read receipts: ephemeral range, in the app's 241xx block next to the
 // call-signal kind (24100) and typing indicator (24101). Relays relay but
@@ -29,17 +30,11 @@ export function shouldSendReceipt(args: {
 
 // Build the ephemeral receipt event. Content is encrypted to the peer (NIP-44,
 // NIP-04 only for a signer without it)
-// so relays only see that *some* 24102 event passed between the two pubkeys
-// while it is in flight.
+// and wrapped (see signOrWrapSignal), so relays see only the recipient.
 export async function buildReadReceiptEvent(peerPubkey: string, readUntil: number): Promise<Event> {
   const signer = requireSigner()
   const content = await encryptPreferNip44(signer, peerPubkey, JSON.stringify({ read_until: readUntil }))
-  return signer.signEvent({
-    kind: READ_RECEIPT_KIND,
-    created_at: Math.floor(Date.now() / 1000),
-    tags: [['p', peerPubkey]],
-    content,
-  })
+  return signOrWrapSignal(peerPubkey, { kind: READ_RECEIPT_KIND, tags: [['p', peerPubkey]], content })
 }
 
 // Decrypt and validate an incoming receipt. Returns the clamped watermark,

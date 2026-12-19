@@ -1,4 +1,15 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
+
+// Signals stay plain here; wrapping is covered in signalWrap.test.ts.
+vi.mock('../lib/giftWrap', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/giftWrap')>()
+  const { requireSigner } = await import('../lib/signer')
+  return {
+    ...actual,
+    signOrWrapSignal: (_to: string, t: { kind: number; tags: string[][]; content: string }) =>
+      requireSigner().signEvent({ ...t, created_at: Math.floor(Date.now() / 1000) }),
+  }
+})
 import { generateKeys } from '../lib/nostr'
 import { installTestSigner } from '../test/signer'
 import { clearSigner, getSigner } from '../lib/signer'
