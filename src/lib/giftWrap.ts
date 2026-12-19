@@ -9,6 +9,7 @@ import {
   nip44, type Event, type UnsignedEvent,
 } from 'nostr-tools'
 import { requireSigner, getSigner } from './signer'
+import { expirationOf, fuzzWrapExpiry } from './expiry'
 
 export const GIFT_WRAP_KIND = 1059
 export const SEAL_KIND = 13
@@ -66,9 +67,10 @@ export async function buildRumorWraps(recipients: string[], content: string, ext
   }
   const rumorId = getEventHash(rumor)
   const rumorJson = JSON.stringify({ ...rumor, id: rumorId })
-  // NIP-17: an expiring message also puts the time on the wrap, so relays that
-  // support NIP-40 drop it. Seals keep no tags.
-  const wrapTags = extraTags.filter(t => t[0] === 'expiration')
+  // NIP-17: an expiring message also puts a time on the wrap, so relays that
+  // support NIP-40 drop it. Each wrap gets its own fuzzed time (see
+  // fuzzWrapExpiry); the exact one stays in the rumor. Seals keep no tags.
+  const rumorExp = expirationOf(extraTags)
 
   const wrapFor = async (target: string): Promise<Event> => {
     const seal = await signer.signEvent({
@@ -81,7 +83,7 @@ export async function buildRumorWraps(recipients: string[], content: string, ext
     const wrap = finalizeEvent({
       kind: GIFT_WRAP_KIND,
       created_at: randomPastTimestamp(),
-      tags: [['p', target], ...wrapTags],
+      tags: [['p', target], ...(rumorExp === undefined ? [] : [['expiration', String(fuzzWrapExpiry(rumorExp))]])],
       content: nip44.encrypt(JSON.stringify(seal), nip44.getConversationKey(ephemeralSk, target)),
     }, ephemeralSk)
     ephemeralSk.fill(0)
