@@ -31,7 +31,7 @@ export function PrivacyTab() {
           checked={typingIndicatorsEnabled}
           onChange={setTypingIndicatorsEnabled}
           label="Show when I'm typing"
-          sublabel="Typing signals aren't private: relays can see who you're typing to, even in private chats. Off means you don't see others typing either."
+          sublabel="In private chats only the other person sees it; relays can't tell who is typing. In channels anyone can see it. Off means you don't see others typing either."
         />
       </div>
 

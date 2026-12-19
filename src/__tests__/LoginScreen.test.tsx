@@ -17,14 +17,16 @@ describe('LoginScreen', () => {
     expect(screen.getByText('Login with Private Key')).toBeInTheDocument()
   })
 
-  it('generates a new account and shows the key display screen', async () => {
+  it('shows the new key first and logs in only once it is saved', async () => {
     render(<LoginScreen />)
     await userEvent.click(screen.getByText('Create New Account'))
-    // generateAndLogin is async; wait for the re-render after state updates
     expect(await screen.findByText('Your New Keys')).toBeInTheDocument()
     expect(screen.getByText(/Private Key/)).toBeInTheDocument()
     expect(screen.getByText(/Public Key/)).toBeInTheDocument()
-    expect(useNostrStore.getState().publicKey).toBeTruthy()
+    // Logging in here would swap this screen for the app before the key is seen.
+    expect(useNostrStore.getState().publicKey).toBeNull()
+    await userEvent.click(screen.getByText(/I've saved my key/))
+    await waitFor(() => expect(useNostrStore.getState().publicKey).toBeTruthy())
   })
 
   it('navigates to the import screen', async () => {
