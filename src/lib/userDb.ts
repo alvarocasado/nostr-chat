@@ -13,6 +13,22 @@ export function closeUserDb(): void {
   _db = null
 }
 
+/** Logout: delete this account's database (history, contacts, group keys,
+ *  settings) from the device, not just close it. */
+export async function deleteUserDb(): Promise<void> {
+  const db = _db
+  _db = null
+  if (db) await db.delete()
+}
+
+export const LOGOUT_WARNING =
+  'Log out? This removes this account\'s chats, contacts and keys from this device. ' +
+  'Your messages stay on your relays. Make sure you have saved your private key.'
+
+export function confirmLogout(): boolean {
+  return window.confirm(LOGOUT_WARNING)
+}
+
 export function getUserDb(): UserDatabase | null {
   return _db
 }

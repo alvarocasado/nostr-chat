@@ -6,7 +6,7 @@ import { LocalSigner, Nip07Signer, setSigner, clearSigner, getSigner } from '../
 import type { LinkPreviewMode } from '../lib/linkPreview'
 import {
   openUserDb,
-  closeUserDb,
+  deleteUserDb,
   getUserDb,
   getSetting,
   setSetting,
@@ -673,7 +673,9 @@ export const useNostrStore = create<NostrState>()(
           clearSigner()
           await clearLocalKey()
           clearAuthMethod()
-          closeUserDb()
+          // Erase, don't just close: without a passphrase the history in it
+          // is plaintext. Everything worth keeping is on relays.
+          await deleteUserDb()
           clearAtRest()
           clearActivePubkey()
         },

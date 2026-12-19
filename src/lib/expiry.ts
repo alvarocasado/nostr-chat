@@ -54,3 +54,19 @@ export function timerNoticeLabel(seconds: number, who: string): string {
     ? `${who} set messages to disappear after ${label}`
     : `${who} turned off disappearing messages`
 }
+
+const HOUR_S = 60 * 60
+/** How far past the real expiry a gift wrap's outer expiration may land. */
+export const WRAP_EXPIRY_FUZZ_S = 6 * HOUR_S
+
+/**
+ * Expiration for the outside of a gift wrap. The real time stays inside the
+ * rumor; the wrap gets its own later, hour-rounded time, drawn separately for
+ * every copy. Copying the exact time onto each wrap let anyone reading relays
+ * pair the sender's copy with the recipient's (same value) and recover the
+ * exact send time (value minus the timer), which the wrap's random
+ * created_at is meant to hide.
+ */
+export function fuzzWrapExpiry(exp: number, rand: () => number = Math.random): number {
+  return Math.ceil((exp + Math.floor(rand() * WRAP_EXPIRY_FUZZ_S)) / HOUR_S) * HOUR_S
+}

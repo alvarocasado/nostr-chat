@@ -3,7 +3,7 @@ import { generateSecretKey, getPublicKey } from 'nostr-tools'
 import { LocalSigner, setSigner } from '../lib/signer'
 import { buildGiftWraps } from '../lib/giftWrap'
 import { useNostrStore, type Message } from '../store/nostrStore'
-import { expirationOf, isExpired, expirationTags, serializeTimerNotice, parseTimerNotice } from '../lib/expiry'
+import { expirationOf, isExpired, expirationTags, fuzzWrapExpiry, WRAP_EXPIRY_FUZZ_S, serializeTimerNotice, parseTimerNotice } from '../lib/expiry'
 
 vi.mock('../lib/nostr', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/nostr')>()
@@ -54,6 +54,14 @@ describe('expiry helpers', () => {
     expect(expirationTags(3600, 100)).toEqual([['expiration', '3700']])
     expect(expirationTags(undefined, 100)).toEqual([])
   })
+
+  it('fuzzes the wrap expiry: never earlier, hour-rounded, within the fuzz window', () => {
+    expect(fuzzWrapExpiry(3601, () => 0)).toBe(7200)
+    expect(fuzzWrapExpiry(3600, () => 0)).toBe(3600)
+    const late = fuzzWrapExpiry(3600, () => 0.999999)
+    expect(late % 3600).toBe(0)
+    expect(late).toBeLessThanOrEqual(3600 + WRAP_EXPIRY_FUZZ_S)
+  })
 })
 
 describe('receiving disappearing messages', () => {
@@ -61,7 +69,9 @@ describe('receiving disappearing messages', () => {
     asAlice()
     const exp = String(now() + 3600)
     const { rumorId, wrapForRecipient } = await buildGiftWraps(BOB, 'see you soon', [['expiration', exp]])
-    expect(wrapForRecipient.tags).toContainEqual(['expiration', exp])
+    const wrapExp = expirationOf(wrapForRecipient.tags)!
+    expect(wrapExp).toBeGreaterThanOrEqual(Number(exp))
+    expect(wrapExp % 3600).toBe(0)
     asBob()
     await processGiftWrap(wrapForRecipient, BOB, RELAYS, { live: false })
     const msgs = useNostrStore.getState().messages[ALICE] ?? []
@@ -83,6 +93,22 @@ describe('receiving disappearing messages', () => {
     asBob()
     await processDMEvent(event, BOB, RELAYS, { live: false })
     expect(useNostrStore.getState().messages[ALICE]).toBeUndefined()
+  })
+})
+
+describe('wrap expiry does not link the two copies', () => {
+  it('draws a separate wrap expiry for each copy, never the exact time', async () => {
+    asAlice()
+    const exp = now() + 3601
+    const rand = vi.spyOn(Math, 'random')
+    rand.mockReturnValueOnce(0.1).mockReturnValueOnce(0.5).mockReturnValueOnce(0.1).mockReturnValueOnce(0.9)
+      .mockReturnValueOnce(0.2).mockReturnValueOnce(0.3)
+    const { wrapForRecipient, wrapForSelf } = await buildGiftWraps(BOB, 'hi', [['expiration', String(exp)]])
+    rand.mockRestore()
+    const a = expirationOf(wrapForRecipient.tags)!
+    const b = expirationOf(wrapForSelf.tags)!
+    expect(a).not.toBe(exp)
+    expect(a).not.toBe(b)
   })
 })
 
