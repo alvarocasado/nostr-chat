@@ -648,7 +648,8 @@ function GroupThread({ groupId }: { groupId: string }) {
   const handleSend = async (content: string) => {
     if (!thread.guarded() || !groupKey || !signerCaps.nip04) return
     const encryptedContent = await encryptWithGroupKey(content, groupKey)
-    const event = await buildGroupMessageEvent(encryptedContent, groupId, writeR[0], thread.replyTo?.id)
+    const exp = expirationTags(useNostrStore.getState().disappearingTimers[groupId])
+    const event = await buildGroupMessageEvent(encryptedContent, groupId, writeR[0], thread.replyTo?.id, exp)
     // store plaintext locally
     await thread.publish(event, { content, kind: event.kind })
   }

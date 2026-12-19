@@ -5,7 +5,6 @@ import { Avatar } from './Avatar'
 import { getDisplayName, getPreviewText } from '../../lib/fileUtils'
 import { formatDistanceToNowStrict } from 'date-fns'
 import { DISAPPEARING_OPTIONS } from '../../lib/expiry'
-import { isRoomId } from '../../lib/nip17Room'
 import { shareDisappearingTimer } from '../../hooks/useNostrSubscriptions'
 
 function formatTime(ts?: number) {
@@ -152,7 +151,7 @@ function MuteButton({ chatId }: { chatId: string }) {
   )
 }
 
-/** Disappearing-message timer for a 1:1 chat or private room. */
+/** Disappearing-message timer for a 1:1 chat or a group. */
 function DisappearingButton({ chatId }: { chatId: string }) {
   const seconds = useNostrStore(s => s.disappearingTimers[chatId] ?? 0)
   const { open, setOpen, ref } = useRowMenu()
@@ -342,7 +341,7 @@ export function GroupItem({ group, isActive, onSelect }: { group: Group; isActiv
         )}
       </button>
       <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
-        {isRoomId(group.id) && <DisappearingButton chatId={group.id} />}
+        <DisappearingButton chatId={group.id} />
         <MuteButton chatId={group.id} />
       </div>
     </div>
