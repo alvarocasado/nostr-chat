@@ -16,17 +16,25 @@ export function ProfileCard() {
   const [pictureShownFor, setPictureShownFor] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
   const [verified, setVerified] = useState<boolean | null>(null)
+  const [nip05CheckedFor, setNip05CheckedFor] = useState<string | null>(null)
+
+  // Same rule as the picture: checking a NIP-05 fetches from a domain the
+  // profile's owner picked, so for strangers it waits for a tap.
+  const autoLoads = !!viewingProfilePubkey && shouldAutoLoadMedia(
+    linkPreviews, viewingProfilePubkey === publicKey, contacts.some(c => c.pubkey === viewingProfilePubkey && !c.pending),
+  )
+  const checkNip05 = autoLoads || nip05CheckedFor === viewingProfilePubkey
 
   useEffect(() => {
     setVerified(null)
-    if (!viewingProfilePubkey) return
+    if (!viewingProfilePubkey || !checkNip05) return
     const prof = profiles[viewingProfilePubkey] ?? contacts.find(c => c.pubkey === viewingProfilePubkey)?.profile
     const nip05 = prof?.nip05
     if (!nip05) return
     let cancelled = false
     verifyNip05(viewingProfilePubkey, nip05).then(ok => { if (!cancelled) setVerified(ok) })
     return () => { cancelled = true }
-  }, [viewingProfilePubkey, profiles, contacts])
+  }, [viewingProfilePubkey, profiles, contacts, checkNip05])
 
   if (!viewingProfilePubkey) return null
 
@@ -34,9 +42,7 @@ export function ProfileCard() {
   const name = getDisplayName(profile, viewingProfilePubkey, 16)
   const isOwnProfile = viewingProfilePubkey === publicKey
   const showPicture = pictureShownFor === viewingProfilePubkey
-  const pictureAutoLoads = shouldAutoLoadMedia(
-    linkPreviews, isOwnProfile, contacts.some(c => c.pubkey === viewingProfilePubkey && !c.pending),
-  )
+  const pictureAutoLoads = autoLoads
 
   let npub = ''
   try { npub = nip19.npubEncode(viewingProfilePubkey) } catch { /* ignore */ }
@@ -92,6 +98,11 @@ export function ProfileCard() {
                   <span className={`truncate ${verified === true ? 'text-green-400' : 'text-gray-400'}`}>
                     {profile.nip05}
                   </span>
+                  {!checkNip05 && (
+                    <button onClick={() => setNip05CheckedFor(viewingProfilePubkey)} className="text-xs text-purple-400 hover:text-purple-300 flex-shrink-0">
+                      Check
+                    </button>
+                  )}
                 </p>
               )}
             </div>
