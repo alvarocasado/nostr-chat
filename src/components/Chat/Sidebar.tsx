@@ -4,6 +4,7 @@ import { useNostrStore, type ChatType } from '../../store/nostrStore'
 import { Avatar } from './Avatar'
 import { getDisplayName } from '../../lib/fileUtils'
 import { parseCallLogPayload } from '../../lib/callLog'
+import { confirmLogout } from '../../lib/userDb'
 import { useRelayHealth, aggregateRelayHealth } from '../../hooks/useRelayHealth'
 import { SearchResultItem, ChannelItem, ContactItem, GroupItem, type SearchResult } from './SidebarItems'
 
@@ -480,7 +481,7 @@ export function Sidebar() {
         ))}
         <div className="mt-2 pt-2 border-t border-gray-800">
           <button
-            onClick={logout}
+            onClick={() => { if (confirmLogout()) void logout() }}
             className="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-left text-sm text-gray-300 hover:bg-white/5 hover:text-white transition-colors"
           >
             <span className="text-purple-400"><LogOut size={16} /></span>

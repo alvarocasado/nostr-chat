@@ -110,6 +110,21 @@ describe('logout', () => {
     expect(state.readUntilByPeer).toEqual({})
   })
 
+  it('erases the account database from the device, not just closes it', async () => {
+    await useNostrStore.getState().generateAndLogin()
+    const pk = useNostrStore.getState().publicKey!
+    const db = getUserDb()!
+    await db.messages.put(messageToRecord('peer', { id: 'm1', pubkey: 'peer', content: 'secret', createdAt: 1, tags: [], kind: 14 }))
+
+    await useNostrStore.getState().logout()
+
+    expect(getUserDb()).toBeNull()
+    const reopened = openUserDb(pk)
+    expect(await reopened.messages.count()).toBe(0)
+    expect(await reopened.settings.get('nostr-chat-storage')).toBeUndefined()
+    closeUserDb()
+  })
+
   it('resets activeCallType so a stale call flag cannot survive account switch', async () => {
     await useNostrStore.getState().generateAndLogin()
     useNostrStore.setState({ activeCallType: 'group' })

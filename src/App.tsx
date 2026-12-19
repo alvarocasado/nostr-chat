@@ -13,7 +13,7 @@ import { IncomingCall } from './components/Call/IncomingCall'
 import { CallOverlay } from './components/Call/CallOverlay'
 import { GroupCallOverlay } from './components/Call/GroupCallOverlay'
 import { ProfileCard } from './components/Chat/ProfileCard'
-import { getActivePubkey, getAuthMethod, openUserDb, evictOldMessages } from './lib/userDb'
+import { getActivePubkey, getAuthMethod, openUserDb, evictOldMessages, confirmLogout } from './lib/userDb'
 import { lockAtRest } from './lib/atRest'
 import { loadLocalKey, keyProtection, loadBunkerSession } from './lib/keyStore'
 import { LocalSigner, Nip07Signer, setSigner, getSigner } from './lib/signer'
@@ -178,7 +178,7 @@ function App() {
   }
 
   if (locked) {
-    return <UnlockScreen onUnlocked={() => setLocked(false)} onLogout={() => { useNostrStore.getState().logout(); setLocked(false) }} />
+    return <UnlockScreen onUnlocked={() => setLocked(false)} onLogout={() => { if (!confirmLogout()) return; void useNostrStore.getState().logout(); setLocked(false) }} />
   }
 
   if (needsReconnect) {
@@ -186,7 +186,7 @@ function App() {
       <ReconnectScreen
         method={getAuthMethod() === 'nip46' ? 'nip46' : 'nip07'}
         onRetry={() => getAuthMethod() === 'nip46' ? acquireBunkerSigner() : acquireNip07Signer()}
-        onLogout={() => { useNostrStore.getState().logout(); setNeedsReconnect(false) }}
+        onLogout={() => { if (!confirmLogout()) return; void useNostrStore.getState().logout(); setNeedsReconnect(false) }}
       />
     )
   }
